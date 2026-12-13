@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sidebar Session Search",
+    "description": "Session search inside the sidebar: match session titles or chat logs, with results rendered over the session list."
+  }
+}

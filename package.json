@@ -1,0 +1,76 @@
+{
+  "name": "dsh-session-search-lane",
+  "version": "0.1.0",
+  "description": "把会话搜索做进左栏：搜索框由侧边栏原生按钮唤起，结果铺在会话列表的位置上，按「会话标题 / 聊天记录」两个维度检索。An in-sidebar session search for DeepSeek Harness: reuse the native sidebar search field, render results over the session list, and switch between session-title and message-body search.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Twelve212 (fork maintainer)",
+  "contributors": [
+    {
+      "name": "chopperH0824",
+      "url": "https://github.com/chopperH0824"
+    }
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Twelve212/dsh-session-search-lane.git"
+  },
+  "homepage": "https://github.com/Twelve212/dsh-session-search-lane#readme",
+  "bugs": {
+    "url": "https://github.com/Twelve212/dsh-session-search-lane/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "session-search",
+    "sidebar",
+    "search",
+    "conversation",
+    "sessions",
+    "keyword-search",
+    "ui",
+    "chat-history",
+    "会话搜索",
+    "搜索",
+    "左栏"
+  ],
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.3.0-0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check client.js",
+    "pack:check": "npm pack --dry-run"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}
