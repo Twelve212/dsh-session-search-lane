@@ -869,11 +869,25 @@ var PAGE_SIZE = 10
      */
     function syncOfficialConflict() {
       if (!LANE_MODE || typeof document === 'undefined') return
-      var on = false
-      try { on = document.querySelector('[class*="searchTree"]') !== null } catch (e) { on = false }
+      var el = null
+      try {
+        var els = document.querySelectorAll('[class*="searchTree"]')
+        for (var i = 0; i < els.length; i += 1) {
+          var cand = els[i]
+          // 只认「真的有内容」的官方结果树：官方搜索服务被禁用后，宿主 UI 仍可能渲染一个空的
+          // searchTree 容器（0.2.1 用「存在性」判断会误报警告条）。空壳不算；有子元素或非空文本才算官方结果在运行。
+          if ((cand.children && cand.children.length > 0) || String(cand.textContent || '').trim().length > 0) { el = cand; break }
+        }
+      } catch (e) { el = null }
+      var on = el !== null
       if (!!on !== !!state.officialSearchActive) {
         setState({ officialSearchActive: !!on })
-        if (on) console.warn('[dsh-session-search-lane] 检测到官方会话全文搜索仍在启用：请禁用内置条目 session-search-sqlite（include:session-search-sqlite）并重启 DSH；官方结果已临时隐藏。详见 README。')
+        if (on) {
+          console.warn('[dsh-session-search-lane] 检测到官方会话全文搜索仍在启用：请禁用内置条目 session-search-sqlite（include:session-search-sqlite）并重启 DSH；官方结果已临时隐藏。详见 README。')
+          try {
+            Promise.resolve(callApi({ action: 'debug', kind: 'lane-official-tree', cls: String(el.className || '').slice(0, 100), kids: (el.children && el.children.length) || 0, text: String(el.textContent || '').trim().slice(0, 80) })).catch(function () {})
+          } catch (e) { /* 诊断记录失败不影响检测 */ }
+        }
       }
     }
 

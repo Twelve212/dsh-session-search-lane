@@ -3,6 +3,11 @@
 本仓库自 `0.1.0` 起使用**独立版本号**，与上游 `dsh-session-search-bar` 的版本线不互通。
 分叉基线是上游的 `1.0.0`。
 
+## 0.2.3 — 2026-12-27
+
+- 修正运行时保护的检测精度（0.2.1 的误报）：`syncOfficialConflict` 原来只看 `[class*="searchTree"]` 是否存在——但官方搜索服务 `session-search-sqlite` 被禁用并重启后，宿主 UI 仍会渲染一个**空的** `searchTree` 容器，导致每次搜索都误报「官方会话全文搜索仍在运行」的警告条。现在只有结果树**有子元素或非空文本**时才判定官方搜索仍在运行；空壳不算。
+- 发现冲突时记录一次 `lane-official-tree` 诊断（`~/.dsh/ss-debug.log`：匹配元素的 className、子元素数、前 80 字文本），便于确认匹配到的是真实官方结果。
+
 ## 0.2.2 — 2026-12-27
 
 - 元数据修正（无代码改动）：npm registry 的 `description` 字段最多展示约 255 字符，0.2.1 把「DSH 0.4+ 先禁用 session-search-sqlite」的提示追加在描述末尾，被截断后在 npm 卡片/搜索里看不到。0.2.2 把中英文提示移到 description 最前面（`【DSH 0.4+ 必读】…` + `DSH 0.4+ users: disable the built-in session search first.`），保证在 255 字符内可见。README(tarball 示例版本号) 同步为 0.2.2。

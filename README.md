@@ -13,7 +13,7 @@ is one tab away.
 
 > ### ⚠️ DSH 0.4+ 用户请先看这里
 > **使用本插件前，请禁用 DSH 0.4 内置的官方会话全文搜索**：把内置条目 `session-search-sqlite`（entryId `include:session-search-sqlite`）设为禁用并重启 DSH。否则官方搜索结果会与本插件共用左栏搜索框而相互干扰。
-> **0.2.1 起有运行时保护**：检测到官方搜索仍在运行时，本插件会临时隐藏官方结果树并在面板顶部给出醒目提示；但彻底消除冲突仍需按下文「DSH 0.4+ 必做」禁用该条目（副作用：官方侧边栏全文搜索与模型侧 `session_search` 等 5 个工具不可用，详见该节）。
+> **0.2.1 起有运行时保护（0.2.3 修正空容器误报）**：检测到官方搜索仍在运行时，本插件会临时隐藏官方结果树并在面板顶部给出醒目提示；但彻底消除冲突仍需按下文「DSH 0.4+ 必做」禁用该条目（副作用：官方侧边栏全文搜索与模型侧 `session_search` 等 5 个工具不可用，详见该节）。
 >
 > **English:** DSH 0.4 ships a built-in session full-text search. Before using this plugin, disable the built-in entry `session-search-sqlite` (entryId `include:session-search-sqlite`) and restart DSH. Starting with 0.2.1, a runtime guard temporarily hides the built-in result tree and shows a warning banner while the built-in search is still enabled — but you still need to disable it as described below.
 
@@ -62,7 +62,7 @@ dsh plugin --profile desktop add github:Twelve212/dsh-session-search-lane
 
 # 本地 tarball
 npm pack
-dsh plugin --profile desktop add /absolute/path/to/dsh-session-search-lane-0.2.2.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-session-search-lane-0.2.3.tgz
 ```
 
 装完**完全退出并重新打开** DeepSeek Harness。插件会以 bundle patch 的形式挂进来，
@@ -90,7 +90,7 @@ DSH 0.4 的侧边栏自带官方「会话全文搜索」（内置插件 `@deepse
 被禁用的只是官方的 `session-search-sqlite`。如需恢复官方搜索，重新启用该内置条目并重启，
 同时建议禁用本插件——两套搜索不要同时开。
 
-**运行时保护（0.2.1+）**：如果你忘了禁用官方搜索，不必担心——本插件挂载期间会临时隐藏官方会话全文搜索的结果树（`[class*="searchTree"]` / `searchTail` / `searchMore`），并在检测到官方结果树出现时于面板顶部显示醒目提示条（中英文：请禁用 `session-search-sqlite` / `include:session-search-sqlite` 并重启 DSH），同时在 DevTools 控制台给出一次 `console.warn`。这一检测只做只读 DOM 查询（跟随原有 600ms 轮询），不新增全局 observer。按上面步骤禁用官方搜索并重启后，提示条会自动消失——运行时保护只是兜底，**建议仍然禁用官方搜索**，否则模型侧的 `session_search` 等工具仍在跑。
+**运行时保护（0.2.1+）**：如果你忘了禁用官方搜索，不必担心——本插件挂载期间会临时隐藏官方会话全文搜索的结果树（`[class*="searchTree"]` / `searchTail` / `searchMore`），并在检测到官方结果树**有内容**（有子元素或非空文本；0.2.3 起：官方搜索被禁用时宿主仍可能渲染一个空的 `searchTree` 容器，空壳不再误报）时于面板顶部显示醒目提示条（中英文：请禁用 `session-search-sqlite` / `include:session-search-sqlite` 并重启 DSH），同时在 DevTools 控制台给出一次 `console.warn`。这一检测只做只读 DOM 查询（跟随原有 600ms 轮询），不新增全局 observer。按上面步骤禁用官方搜索并重启后，提示条会自动消失——运行时保护只是兜底，**建议仍然禁用官方搜索**，否则模型侧的 `session_search` 等工具仍在跑。
 
 ## 使用
 
