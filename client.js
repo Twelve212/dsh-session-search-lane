@@ -534,6 +534,7 @@ var PAGE_SIZE = 10
       html.dsh-lane-active [class*="searchTree"],
       html.dsh-lane-active [class*="searchTail"],
       html.dsh-lane-active [class*="searchMore"] { display: none !important; }
+      .ss-pending-hint{flex:none;margin:6px 10px 0;padding:5px 9px;border-radius:8px;background:rgba(100,116,139,.10);color:var(--dsw-alias-label-secondary,#666);font:var(--ss-f-xxs);line-height:1.4}
       .ss-official-warn{flex:none;margin:6px 10px 0;padding:7px 9px;border-radius:8px;
         background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.5);
         color:var(--dsw-alias-label-primary);font:var(--ss-f-xxs);line-height:1.45}
@@ -666,29 +667,69 @@ var PAGE_SIZE = 10
       return text
     }
 
-    /** 对 query 做不区分大小写的字面切分，最多 HIGHLIGHT_LIMIT 处，返回 React 子节点。 */
+    /**
+     * 对 query 做不区分大小写的字面切分，最多 HIGHLIGHT_LIMIT 处，返回 React 子节点。
+     * 多词查询（空白分隔，如「上下文 工程」）时按每个词分别高亮：服务端摘要按「所有词
+     * 出现」选段，若客户端仍拿整串（含空格）去匹配，片段里通常一次也高亮不到。单 token
+     * 保持原来的整串字面高亮，行为不变。
+     */
     function highlightText(text, query) {
       var source = String(text === undefined || text === null ? '' : text)
       var needle = String(query === undefined || query === null ? '' : query).trim()
       if (!needle || !source) return source
-      var re
-      try {
-        re = new RegExp(escapeRegExp(needle), 'gi')
-      } catch (e) {
-        return source
+      var parts = needle.split(/\s+/).filter(Boolean)
+      var ranges = []
+      if (parts.length <= 1) {
+        var re
+        try {
+          re = new RegExp(escapeRegExp(needle), 'gi')
+        } catch (e) {
+          return source
+        }
+        var m1
+        while (ranges.length < HIGHLIGHT_LIMIT && (m1 = re.exec(source)) !== null) {
+          if (m1[0] === '') { re.lastIndex += 1; continue }
+          ranges.push([m1.index, m1.index + m1[0].length])
+        }
+      } else {
+        for (var p = 0; p < parts.length && ranges.length < HIGHLIGHT_LIMIT; p += 1) {
+          var re2
+          try {
+            re2 = new RegExp(escapeRegExp(parts[p]), 'gi')
+          } catch (e) {
+            continue
+          }
+          var m2
+          var guard = 0
+          while (ranges.length < HIGHLIGHT_LIMIT && (m2 = re2.exec(source)) !== null) {
+            if (m2[0] === '') { re2.lastIndex += 1; continue }
+            ranges.push([m2.index, m2.index + m2[0].length])
+            guard += 1
+            if (guard > 200) break
+          }
+        }
+      }
+      if (!ranges.length) return source
+      // 排序并合并重叠/相邻区间（避免嵌套 <mark> 或交叉区间）
+      ranges.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1] })
+      var merged = []
+      for (var i = 0; i < ranges.length; i += 1) {
+        var prev = merged[merged.length - 1]
+        if (prev && ranges[i][0] <= prev[1]) {
+          if (ranges[i][1] > prev[1]) prev[1] = ranges[i][1]
+        } else {
+          merged.push([ranges[i][0], ranges[i][1]])
+        }
       }
       var nodes = []
       var last = 0
-      var count = 0
-      var match
-      while (count < HIGHLIGHT_LIMIT && (match = re.exec(source)) !== null) {
-        if (match[0] === '') { re.lastIndex += 1; continue }
-        if (match.index > last) nodes.push(source.slice(last, match.index))
-        nodes.push(h('mark', { key: 'mark' + count, className: 'ss-mark' }, match[0]))
-        last = match.index + match[0].length
-        count += 1
+      for (var k = 0; k < merged.length; k += 1) {
+        var from = merged[k][0]
+        var to = merged[k][1]
+        if (from > last) nodes.push(source.slice(last, from))
+        nodes.push(h('mark', { key: 'mark' + k, className: 'ss-mark' }, source.slice(from, to)))
+        last = to
       }
-      if (!nodes.length) return source
       if (last < source.length) nodes.push(source.slice(last))
       return nodes
     }
@@ -859,36 +900,6 @@ var PAGE_SIZE = 10
     function setState(patch) {
       state = Object.assign({}, state, patch)
       publishStore()
-    }
-
-    /**
-     * 运行时保护：检测宿主是否仍在渲染官方会话全文搜索的结果树（.searchTree）。
-     * 出现说明内置 session-search-sqlite 仍启用——官方结果在 CSS 下已临时隐藏，
-     * 同时把 state.officialSearchActive 置真让面板顶部显示「请禁用」的提示条。
-     * 只做只读 querySelector（由 600ms 轮询调用），不新增全局 observer，避免自触发。
-     */
-    function syncOfficialConflict() {
-      if (!LANE_MODE || typeof document === 'undefined') return
-      var el = null
-      try {
-        var els = document.querySelectorAll('[class*="searchTree"]')
-        for (var i = 0; i < els.length; i += 1) {
-          var cand = els[i]
-          // 只认「真的有内容」的官方结果树：官方搜索服务被禁用后，宿主 UI 仍可能渲染一个空的
-          // searchTree 容器（0.2.1 用「存在性」判断会误报警告条）。空壳不算；有子元素或非空文本才算官方结果在运行。
-          if ((cand.children && cand.children.length > 0) || String(cand.textContent || '').trim().length > 0) { el = cand; break }
-        }
-      } catch (e) { el = null }
-      var on = el !== null
-      if (!!on !== !!state.officialSearchActive) {
-        setState({ officialSearchActive: !!on })
-        if (on) {
-          console.warn('[dsh-session-search-lane] 检测到官方会话全文搜索仍在启用：请禁用内置条目 session-search-sqlite（include:session-search-sqlite）并重启 DSH；官方结果已临时隐藏。详见 README。')
-          try {
-            Promise.resolve(callApi({ action: 'debug', kind: 'lane-official-tree', cls: String(el.className || '').slice(0, 100), kids: (el.children && el.children.length) || 0, text: String(el.textContent || '').trim().slice(0, 80) })).catch(function () {})
-          } catch (e) { /* 诊断记录失败不影响检测 */ }
-        }
-      }
     }
 
     /** 订阅整个 store；宿主 React 很新，但保留 useState 兜底。 */
@@ -1072,9 +1083,13 @@ var PAGE_SIZE = 10
       if (state.cwd) body.cwd = state.cwd
       if (state.kinds.length) body.kinds = state.kinds
       if (state.sessionScope) body.sessionId = state.sessionScope
-      if (state.sort !== 'relevance') body.sort = state.sort
-      if (state.since !== null) body.since = state.since
-      if (state.until !== null) body.until = state.until
+      // 筛选（排序 / 消息时间）只对「聊天记录」档生效：会话档不发送这三个字段，
+      // 会话档标题搜索保持原来的「最近活跃在前」、不做时间过滤。
+      if (state.mode === 'message') {
+        if (state.sort !== 'relevance') body.sort = state.sort
+        if (state.since !== null) body.since = state.since
+        if (state.until !== null) body.until = state.until
+      }
 
       callApi(body, controller ? controller.signal : undefined).then(function (data) {
         if (token !== searchToken) return
@@ -1148,8 +1163,9 @@ var PAGE_SIZE = 10
         resetToIdle({ query: text, open: true })
         return
       }
-      setState({ query: text, open: true, filterOpen: false, page: 1, hitsLimit: 20 })
-      scheduleSearch(DEBOUNCE_MS)
+      // 0.2.6（方案 C）：输入只更新查询词，不自动搜索——两档都要按 Enter 才提交搜索。
+      // （按 Enter 提交时再由 onInputKeyDown 把 page 重置为 1 并 scheduleSearch(0)。）
+      setState({ query: text, open: true, filterOpen: false })
     }
 
     /**
@@ -1301,14 +1317,25 @@ var PAGE_SIZE = 10
     ]
 
     function setTimePreset(presetId) {
-      if (state.timePreset === presetId) return
       var preset = null
       for (var i = 0; i < TIME_PRESETS.length; i++) {
         if (TIME_PRESETS[i].id === presetId) { preset = TIME_PRESETS[i]; break }
       }
       if (preset === null) return
-      var since = preset.days === null ? null : Date.now() - preset.days * DAY_MS
-      setState({ timePreset: presetId, since: since, until: null, open: true })
+      // 「今天 / 近一周 / 近半年」= 以今天为终点的自然日窗口（本地时区）：
+      // 起点取「今天 00:00 往前推 (days-1) 天」，终点取「今天 23:59:59.999」。
+      // 不再用 Date.now()-days*24h 的滚动窗口：那样「今天」其实是最近 24 小时，
+      // 且 until 恒为 null（「至」后面的日期框永远空着）。
+      var todayStart = dayBoundary(epochToDayText(Date.now()), false)
+      var todayEnd = dayBoundary(epochToDayText(Date.now()), true)
+      var since = null
+      var until = null
+      if (preset.days !== null) {
+        since = todayStart !== null ? todayStart - (preset.days - 1) * DAY_MS : Date.now() - preset.days * DAY_MS
+        until = todayEnd !== null ? todayEnd : Date.now()
+      }
+      // 同一预设再点一次也按当前日期重算（跨过午夜后「今天」才会变）
+      setState({ timePreset: presetId, since: since, until: until, open: true })
       if (state.query.trim()) scheduleSearch(0)
     }
 
@@ -2700,8 +2727,6 @@ var PAGE_SIZE = 10
       React.useEffect(function () {
         if (typeof window === 'undefined' || typeof setInterval !== 'function') return
         function checkCurrentSession() {
-          // 运行时保护：顺带检测官方搜索结果树是否出现（官方 search-sqlite 仍启用时）。
-          syncOfficialConflict()
           var current = readCurrentSessionId()
           if (current === null) return
           if (state.sessionScope === current) return
@@ -2862,6 +2887,8 @@ var PAGE_SIZE = 10
         return out
       }, [st.mode, st.status, st.committedQuery, st.items, sessionsSnap])
 
+      // 排序/时间筛选只作用于「聊天记录」档（host 返回的 rows 已按 sort 排好）；
+      // 会话档的本地标题匹配保持原来的追加顺序，不受筛选状态影响。
       var displayed = React.useMemo(function () {
         if (!titleMatches.length) return rows
         return rows.concat(titleMatches)
@@ -3043,6 +3070,15 @@ var PAGE_SIZE = 10
         }
         if (key === 'Enter') {
           event.preventDefault()
+          var typed = state.query.trim()
+          var committed = (state.committedQuery || '').trim()
+          if (typed && (typed !== committed || state.status === 'idle' || state.status === 'error')) {
+            // 0.2.6（方案 C）：Enter 先提交搜索——重置到第 1 页，再搜当前词。
+            setState({ page: 1, hitsLimit: 20, activeIndex: -1 })
+            scheduleSearch(0)
+            return
+          }
+          // 已经按这个词搜过（或结果还在加载）：Enter 打开当前高亮结果（↑↓ 选择，默认第 1 条）。
           var index = state.activeIndex >= 0 ? state.activeIndex : 0
           var target = displayed[index]
           if (target) openHit(target, null)
@@ -3060,6 +3096,30 @@ var PAGE_SIZE = 10
           if (state.open) closeDropdown()
         }
       }
+
+      // 0.2.6 修复（lane 模式）：LANE_MODE 下 lane 自己的 .ss-field 输入框是隐藏的（display:none），
+      // 真正接收打字的是宿主原生搜索框（.searchSlot 内的 INPUT）——它不会触发 lane 的 React onKeyDown。
+      // 因此在 document capture 阶段接管原生输入框的 Enter / ↑ / ↓，复用 onInputKeyDown 的提交与选择逻辑；
+      // Esc 仍交给宿主原生逻辑（收起搜索框 → slotObserver 关闭面板）。
+      // 不写依赖数组：每次渲染都重新注册，确保闭包里的 displayed / state 是最新的。
+      React.useEffect(function () {
+        if (!LANE_MODE || typeof document === 'undefined') return
+        function onLaneNativeKeydown(event) {
+          if (event.isComposing || event.keyCode === 229) return
+          var target = event.target
+          if (!target || typeof target.closest !== 'function') return
+          if (!target.closest('[class*="searchSlot"]')) return
+          var tag = target.tagName
+          if (tag !== 'INPUT' && tag !== 'TEXTAREA') return
+          var key = event.key
+          if (key !== 'Enter' && key !== 'ArrowUp' && key !== 'ArrowDown') return
+          event.preventDefault()
+          event.stopPropagation()
+          onInputKeyDown(event)
+        }
+        document.addEventListener('keydown', onLaneNativeKeydown, true)
+        return function () { document.removeEventListener('keydown', onLaneNativeKeydown, true) }
+      })
 
       /**
        * 只在点击结果行时阻止默认（保持输入框焦点以便继续键盘操作）。
@@ -3273,14 +3333,9 @@ var PAGE_SIZE = 10
           },
           onMouseDown: onDropMouseDown,
         },
-          LANE_MODE && st.officialSearchActive
-            ? h('div', { key: 'official-warn', className: 'ss-official-warn', role: 'alert' },
-              h('b', null, '⚠️ 仍检测到官方会话全文搜索：'),
-              '请在 DSH 插件管理中禁用内置条目 ',
-              h('code', null, 'session-search-sqlite'),
-              '（entryId ',
-              h('code', null, 'include:session-search-sqlite'),
-              '）并重启 DSH；官方结果已临时隐藏。Built-in session search is still enabled — disable it and restart. 详见 README。')
+          // 0.2.6（方案 C）：输入了但还没按 Enter 提交时，提示用户。
+          LANE_MODE && st.query.trim() !== '' && st.query.trim() !== (st.committedQuery || '').trim()
+            ? h('div', { key: 'pending-hint', className: 'ss-pending-hint', role: 'status' }, '按 Enter 搜索 · Press Enter to search')
             : null,
           // 「会话 / 聊天记录」：常驻，空态也显示——它表达的是「这次搜什么」，
           // 而不是「结果的筛选项」，所以不能跟着 hasQuery 一起消失。
@@ -3511,6 +3566,62 @@ var PAGE_SIZE = 10
       appCtx = ctx
       var slots = typeof ctx.get === 'function' ? ctx.get('slots') : undefined
       if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') return
+
+      // ── 运行时保护：让官方侧边栏搜索不再进行（0.2.4）──────────────────────
+      // 实测（2026-12-27，0.4.0-rc.1）：即使禁用 session-search-sqlite 并重启，官方搜索 UI
+      // 仍通过客户端 sessions.searchStream() 拿到结果并渲染 GAkraW_searchTree（「重启插件deepseek」）。
+      // 这里在运行时把该入口替换为只产出空终止帧的 async generator：官方 UI 拿不到任何结果，
+      // 也不会再向 host 发搜索请求。lane 自己的检索走 host RPC，不经过这个方法。
+      // 服务可能稍后才就绪（400ms×最多 60 次重试）；卸载时恢复原方法。
+      ctx.effect(function () {
+        if (!LANE_MODE) return
+        var restored = null
+        var tries = 0
+        var timer = setInterval(function () {
+          if (restored) { clearInterval(timer); return }
+          tries += 1
+          var svc = appCtx && typeof appCtx.get === 'function' ? appCtx.get('sessions') : undefined
+          var blocked = function () {
+            return (async function* () {
+              // 官方 UI：for await (const frame of frames) … else 分支是终止帧。
+              // available:true + 空 items + complete:true → 状态 ready、0 条结果、不重试。
+              yield { type: 'done', available: true, complete: true, hasMore: false }
+            })()
+          }
+          if (svc && typeof svc.searchStream === 'function') {
+            var assigned = false
+            try {
+              if (!svc.__laneSearchStreamOrig) { svc.__laneSearchStreamOrig = svc.searchStream; svc.searchStream = blocked }
+              assigned = true
+            } catch (e) { assigned = false }
+            var same = false
+            try { same = svc.searchStream === blocked } catch (e) { same = false }
+            if (!same) {
+              // 实例属性不可写（Cordis 服务代理等）→ 退而修改原型上的方法。
+              try {
+                var p = Object.getPrototypeOf(svc)
+                if (p && typeof p.searchStream === 'function' && p.searchStream !== blocked) {
+                  if (!p.__laneSearchStreamOrig) p.__laneSearchStreamOrig = p.searchStream
+                  p.searchStream = blocked
+                }
+              } catch (e2) { /* ignore */ }
+              try { same = svc.searchStream === blocked } catch (e) { same = false }
+            }
+            if (assigned || same) {
+              restored = function () {
+                try { if (svc.__laneSearchStreamOrig) { svc.searchStream = svc.__laneSearchStreamOrig; delete svc.__laneSearchStreamOrig } } catch (e) { /* ignore */ }
+                try { var pp = Object.getPrototypeOf(svc); if (pp && pp.__laneSearchStreamOrig) { pp.searchStream = pp.__laneSearchStreamOrig; delete pp.__laneSearchStreamOrig } } catch (e) { /* ignore */ }
+              }
+              clearInterval(timer)
+            }
+          }
+          if (!restored && tries >= 60) clearInterval(timer)
+        }, 400)
+        return function () {
+          clearInterval(timer)
+          if (restored) restored()
+        }
+      }, 'session-search: block built-in search')
 
       var locale = typeof ctx.get === 'function' ? ctx.get('locale') : undefined
       if (locale !== undefined && typeof locale.register === 'function') {

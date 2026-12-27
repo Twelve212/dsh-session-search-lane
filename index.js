@@ -873,20 +873,147 @@ function queryMatcher(query) {
   }
 }
 
+/** 摘要片段的码点窗口上限（多词片段；单 token 仍沿用更短的前 36 / 后 90）。 */
+const SNIPPET_MAX_UNITS = 160
+/** 多词片段在焦点前最多保留的字符数——结果行只有 2 行（line-clamp:2），前置太长会把
+ *  关键词挤出可见区（实测 24 在较长消息上仍可能只剩前缀可见）。官方 buildExcerpt 的
+ *  1/4 前缀是为多行摘要设计的，这里压到 8：只留一点点语境，保证关键词落在两行内。 */
+const SNIPPET_PREFIX_UNITS = 8
+
+/** 把 query 拆成「字母/数字/CJK 连续段」token（与 queryMatcher 的切分一致）。 */
+function queryTokens(query) {
+  const tokens = String(query).match(/[\p{L}\p{N}]+/gu)
+  return tokens === null ? [] : tokens
+}
+
+/** 一个 token 在文本里的全部（不重叠）出现位置，大小写不敏感，最多 64 个。 */
+function tokenOccurrences(text, token) {
+  const found = []
+  if (token === '' || text === '') return found
+  try {
+    const re = new RegExp(escapeRegExp(token), 'giu')
+    let m
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] === '') { re.lastIndex += 1; continue }
+      found.push(m.index)
+      if (found.length >= 64) break
+    }
+  } catch (e) {
+    // 极端正则构造失败时放弃该 token 的位置收集（调用方会退回首个命中窗口）
+  }
+  return found
+}
+
+/** 从 `end` 起、最多跨 3 个非字母数字字符，找下一个查询词 `next` 的起点；找不到返回 -1。 */
+function phraseNext(text, end, next) {
+  const lowerNext = next.toLowerCase()
+  for (let gap = 0; gap <= 3; gap += 1) {
+    if (gap > 0) {
+      const prev = text[end + gap - 1]
+      if (prev === undefined || /[\p{L}\p{N}_]/u.test(prev)) return -1
+    }
+    const at = end + gap
+    if (text.slice(at, at + next.length).toLowerCase() === lowerNext) return at
+  }
+  return -1
+}
+
 /**
  * 在正文文本里围绕命中词生成纯文本片段。
  *
- * 前缀窗口必须短：结果行只显示约两行文本，如果从命中词前 100 字开始剪，
- * 关键词会被推到第三行之后、被 CSS 截掉——用户就会看到「预览里没有搜索词」，
- * 而实际上全文里有。现在改成前 36 字起、后 90 字止，保证关键词落在首行附近。
+ * 单 token：沿用前 36 字 / 后 90 字（关键词必须落在结果行首行附近，不能被 CSS 截掉）。
+ * 多 token：学官方 buildExcerpt 的思路聚焦「最佳片段」——优先最长「按查询词序、词间最多
+ * 3 个非词字符」的连续段，否则取覆盖全部查询词的最短窗口；窗口前最多留 1/4，避免
+ * 早先的零散出现把完整短语挤出片段。
  */
 function buildSnippet(text, query) {
   const matcher = queryMatcher(query)
   if (matcher === null) return ''
-  const match = matcher.exec(text)
-  if (match === null) return ''
-  const start = Math.max(0, match.index - 36)
-  const end = Math.min(text.length, match.index + match[0].length + 90)
+  const tokens = queryTokens(query)
+  const firstWindow = () => {
+    const start = Math.max(0, first.index - 36)
+    const end = Math.min(text.length, first.index + first[0].length + 90)
+    const body = text.slice(start, end).replace(/\s+/g, ' ').trim()
+    return `${start > 0 ? '…' : ''}${body}${end < text.length ? '…' : ''}`
+  }
+  // 用带 g 的副本定位所有出现（matcher 本身不带 g，test 不会改 lastIndex）。
+  let first
+  try {
+    first = new RegExp(matcher.source, matcher.flags.includes('g') ? matcher.flags : matcher.flags + 'g').exec(text)
+  } catch (e) {
+    first = matcher.exec(text)
+  }
+  if (first === null) return ''
+  if (tokens.length <= 1) return firstWindow()
+
+  const occurrences = tokens.map((token) => tokenOccurrences(text, token))
+  if (occurrences.some((list) => list.length === 0)) return firstWindow()
+
+  // ① 最长连续词序段（相邻查询词按顺序出现、间隔 ≤ 3 个非词字符）
+  let bestRun = null
+  for (let i = 0; i + 1 < tokens.length; i += 1) {
+    for (const start of occurrences[i]) {
+      let end = start + tokens[i].length
+      let count = 1
+      for (let j = i + 1; j < tokens.length; j += 1) {
+        const at = phraseNext(text, end, tokens[j])
+        if (at < 0) break
+        end = at + tokens[j].length
+        count += 1
+      }
+      if (count >= 2 && (bestRun === null || (end - start) > (bestRun.end - bestRun.start))) {
+        bestRun = { start, end }
+      }
+    }
+  }
+
+  let focusStart = first.index
+  let focusEnd = first.index + first[0].length
+  if (bestRun !== null) {
+    focusStart = bestRun.start
+    focusEnd = bestRun.end
+  } else {
+    // ② 最短覆盖窗口：滑动窗口，每个查询词至少出现一次
+    const all = []
+    occurrences.forEach((list, term) => {
+      for (const at of list) all.push({ at, term, len: tokens[term].length })
+    })
+    all.sort((a, b) => a.at - b.at)
+    const inWindow = new Array(tokens.length).fill(0)
+    let covered = 0
+    let left = 0
+    let best = { span: Infinity, start: focusStart, end: focusEnd }
+    for (const entry of all) {
+      if (inWindow[entry.term] === 0) covered += 1
+      inWindow[entry.term] += 1
+      while (covered === tokens.length) {
+        const firstEntry = all[left]
+        const end = Math.max(entry.at + entry.len, firstEntry.at + firstEntry.len)
+        if (end - firstEntry.at < best.span) {
+          best = { span: end - firstEntry.at, start: firstEntry.at, end }
+        }
+        inWindow[firstEntry.term] -= 1
+        if (inWindow[firstEntry.term] === 0) covered -= 1
+        left += 1
+      }
+    }
+    focusStart = best.start
+    focusEnd = best.end
+  }
+
+  // ③ 围绕焦点选窗口：前面最多留 SNIPPET_PREFIX_UNITS 字（保证关键词在 2 行可见区内）；
+  // 放不下时优先保住焦点起点
+  let start = Math.max(0, focusStart - SNIPPET_PREFIX_UNITS)
+  let end = start + SNIPPET_MAX_UNITS
+  if (end < focusEnd) {
+    end = Math.min(text.length, focusEnd)
+    start = Math.max(0, end - SNIPPET_MAX_UNITS)
+  }
+  // 文本不足 SNIPPET_MAX_UNITS 时只把 end 收到文本末尾——不要为了「凑满 160 字」把 start
+  // 往前挪：那样会把焦点推到 2 行可见区之外（第 135 轮 n=238、focusStart=138、start 被
+  // 挪到 78 即此坑；修正后 start=focusStart-8，焦点稳在可见区内）。
+  if (end > text.length) end = text.length
+  if (start > focusStart) { start = focusStart; end = Math.min(text.length, start + SNIPPET_MAX_UNITS) }
   const body = text.slice(start, end).replace(/\s+/g, ' ').trim()
   return `${start > 0 ? '…' : ''}${body}${end < text.length ? '…' : ''}`
 }
@@ -1526,6 +1653,10 @@ async function search(ctx, body, signal) {
         HITS_PER_SESSION,
       )
       if (more.length > 0) {
+        // sort=newest/oldest 时，同一会话内的多条命中也要按命中消息时间排：
+        // collectBodyHits 固定按文档倒序（新→旧）收集，不排的话「最早」时会话内仍是新→旧。
+        if (request.sort === 'oldest') more.sort((a, b) => (a.time ?? 0) - (b.time ?? 0))
+        else if (request.sort === 'newest') more.sort((a, b) => (b.time ?? 0) - (a.time ?? 0))
         item.hits = more
         item.matchCount = more.length
         item.seq = more[0].seq
@@ -1538,6 +1669,17 @@ async function search(ctx, body, signal) {
     } catch {
       // 单个会话读取失败不影响整体结果
     }
+  }
+
+  // 展开 hits 后 item.updatedAt 可能变成「本次命中里的首条时间」，再按 sort 重排一次，
+  // 保证「最早」按最早命中、「最新」按最新命中排（limit 截断在展开之前，通常 limit 足够大）。
+  if (request.sort === 'newest' || request.sort === 'oldest') {
+    const dir = request.sort === 'newest' ? -1 : 1
+    items.sort((a, b) => {
+      const at = Number.isFinite(a.updatedAt) ? a.updatedAt : 0
+      const bt = Number.isFinite(b.updatedAt) ? b.updatedAt : 0
+      return (at - bt) * dir
+    })
   }
 
   const data = {

@@ -3,6 +3,33 @@
 本仓库自 `0.1.0` 起使用**独立版本号**，与上游 `dsh-session-search-bar` 的版本线不互通。
 分叉基线是上游的 `1.0.0`。
 
+## 0.2.6 — 2026-12-27（本地验证中，未发布）
+
+- 交互改动（方案 C，用户要求）：**两档（会话 / 聊天记录）都改为按 Enter 才提交搜索**。`updateQuery` 不再调用 `scheduleSearch(DEBOUNCE_MS)`（原版 0.1.1 起是输入即搜、200ms 防抖）；输入只更新 `state.query`，不清结果/不改分页；空输入仍回到最近搜索空态。
+- Enter 语义（`onInputKeyDown`）分两种：①当前输入词尚未提交（`query.trim() !== committedQuery`，或状态 idle/error）→ Enter 提交搜索：重置 `page=1, hitsLimit=20, activeIndex=-1` 并 `scheduleSearch(0)`；②该词已搜索过（如结果已出）→ Enter 仍打开当前高亮结果（↑↓ 选择，默认第 1 条）。输入法组合中的 Enter 仍被忽略。
+- 新增 `.ss-pending-hint` 提示条：「按 Enter 搜索 · Press Enter to search」——输入了但尚未提交时显示在面板顶部；提交后消失。会话档的标题匹配仍使用 `committedQuery`，未提交的新词不会即时过滤会话标题。
+- 说明：切到「聊天记录」/「会话」、点击历史词、切换筛选/工作区/工具开关等操作仍保持原有立即重搜行为（仅输入不再自动搜）。
+- 修复（lane 模式 Enter/↑/↓ 无效）：lane 模式下 lane 自己的 `.ss-field` 输入框是隐藏的（`display:none`），真正接收打字的是宿主原生搜索框（`.searchSlot` 内的 INPUT）——它不会触发 lane 的 React `onKeyDown`，导致 Enter 提交搜索、↑↓ 选择结果在 lane 模式下全部失效。现在在 document capture 阶段监听原生输入框的 `keydown`，识别到 `[class*="searchSlot"]` 内的 INPUT/TEXTAREA 时接管 `Enter` / `ArrowUp` / `ArrowDown`（`preventDefault` + `stopPropagation`），复用 `onInputKeyDown` 的提交与选择逻辑；`Esc` 仍交给宿主原生逻辑（收起搜索框 → slotObserver 关闭面板）。
+- 摘要改进（参考官方 dsh-session-search-sqlite 的 buildExcerpt 思路）：`buildSnippet` 对多词查询（空白分隔）改为聚焦「最佳片段」——优先最长的「按查询词序、词间最多 3 个非词字符」连续词序段，否则取覆盖全部查询词的最短窗口；片段前最多留 8 字（结果行 line-clamp:2，前置太长会把关键词挤出可见区——实测发现官方 1/4 前缀不适配 2 行摘要；24 字在较长消息上仍可能只露出前缀，压到 8 后关键词稳定落在两行内）、总长约 160 码点（省略号计入），不再因早先的零散命中把完整短语挤出片段。单 token 查询保持原来的前 36 / 后 90 字窗口不变。
+- 摘要修正：文本总长不足 160 字时不再为了「凑满上限」把片段起点往前挪（`start = end - 160`）——那会把焦点推出 2 行可见区。实测复现：第 135 轮消息 n=238、focusStart=138，旧逻辑 start 被挪到 78（焦点偏移 60），关键词看不到；现在 `end` 只收到文本末尾、`start` 保持 `focusStart - 8`，焦点稳在可见区内。
+- 排序修复：**「最早」现在真正旧消息在前、新消息在后**（仅聊天记录档）。同一会话内的多条命中（`hits`）原来固定按新→旧收集，现在按 `sort` 排序（oldest 升序 / newest 降序），并在展开后按首条命中时间重排 `items`。**筛选（排序 / 消息时间）只对「聊天记录」档生效**：会话档不发 `sort/since/until`，标题搜索保持原来的「最近活跃在前」、不做排序/时间筛选（会话档也没有筛选栏）。
+- 时间筛选（聊天记录档）：三个快捷档改为**以今天为终点的自然日窗口**（本地时区）：今天 = 今天 00:00:00.000 至今天 23:59:59.999；近一周 = 含今天的 7 个自然日；近半年 = 含今天的 180 个自然日。`until` 不再恒为 null（「至」后面的日期框会显示今天）；同档再次点击按当前日期重算；「至」前 = 起始（旧）、后 = 结束（新）。
+- 高亮：多词查询时客户端 `highlightText` 按每个词分别高亮（区间排序合并，重叠/相邻不嵌套），单 token 行为不变；此前多词查询用整串（含空格）做字面匹配，摘要里通常一次也高亮不到。
+
+## 0.2.5 — 2026-12-27（本地验证中，未发布）
+
+- 0.2.4 的 `sessions.searchStream` 拦截未生效：CUA 验证（22:29:56）仍有 `lane-official-tree` 记录 `GAkraW_searchTree kids=1 text=进行中重启插件deepseek`，说明官方 UI 仍拿到结果。
+- 本版诊断：`lane-block-diag` 记录提到 `~/.dsh/ss-debug.log`（`appCtx.get('sessions')` 是否有 `searchStream`、keys、`ownSS`/`protoSS`、`assigned`/`same`/`installed`）；实例属性赋值失败时退回修改原型方法，并记录成功/失败。
+- 仍为本地版本，验证通过前不发布。
+
+## 0.2.4 — 2026-12-27
+
+- **运行时保护重做：真正让官方侧边栏搜索不再进行。** 实测发现：`session-search-sqlite` 禁用并重启后，0.4 官方搜索 UI 依然通过客户端 `sessions.searchStream()` 拿到结果（`GAkraW_searchTree` 内容「重启插件deepseek」）。因此 0.2.1–0.2.3 的「基于 DOM 的警告条」前提有误——禁用不会让官方搜索停下，警告要么常驻、要么误报。
+- 0.2.4：lane 在客户端 apply 时（`ctx.effect`，每 400ms 重试、最多 60 次直到 `sessions` 服务就绪）把 `sessions.searchStream` 替换为只产出空终止帧的 async generator（`{ type: "done", available: true, complete: true, hasMore: false }`）：官方侧边栏 UI 拿不到任何结果、也不再向 host 发搜索请求；卸载时恢复原方法。lane 自己的检索走 host RPC，不受影响。
+- 移除 0.2.1–0.2.3 的 DOM 警告条（`ss-official-warn` 渲染与 `officialSearchActive` 提示状态）；保留 CSS `html.dsh-lane-active [class*="searchTree"]…` 隐藏兜底；`syncOfficialConflict` 改为只读诊断（有内容的官方树每 30 秒最多记一次 `lane-official-tree` 到 `~/.dsh/ss-debug.log`，确认拦截是否失效）。
+- README / description 改正之前的错误要求：**无需手动禁用 `session-search-sqlite`**（禁用并不能停官方侧边栏搜索）；仍建议禁用（省后台索引开销；模型侧 session_search 工具随之关闭）。「DSH 0.4+ 说明」章节按新机制重写。
+- 说明：0.2.1–0.2.3 已发布到 npm；0.2.4 先在本地验证，验证通过前不再发布。通过后以 0.2.4 为 latest，并考虑 deprecate 0.2.1–0.2.3。
+
 ## 0.2.3 — 2026-12-27
 
 - 修正运行时保护的检测精度（0.2.1 的误报）：`syncOfficialConflict` 原来只看 `[class*="searchTree"]` 是否存在——但官方搜索服务 `session-search-sqlite` 被禁用并重启后，宿主 UI 仍会渲染一个**空的** `searchTree` 容器，导致每次搜索都误报「官方会话全文搜索仍在运行」的警告条。现在只有结果树**有子元素或非空文本**时才判定官方搜索仍在运行；空壳不算。
