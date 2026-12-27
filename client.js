@@ -1182,6 +1182,22 @@ var PAGE_SIZE = 10
      * 正确做法是拿到原生 value setter 写值，再派发一个冒泡的 input 事件，
      * 让 React 的 onChange 收到并更新宿主 state——输入框里才会真的显示这个词。
      */
+    // 程序写回输入框时派发的 input 事件只给宿主 React 用（更新受控值）；
+    // lane 自己的 onInput 必须忽略它——否则 bindSlot 改绑/写回的每一次都会被当作用户输入，
+    // 触发 updateQuery → page=1、hitsLimit=20、重新搜索（表现为反复「确认搜索」、回到第一页、分页被重置）。
+    var nativeQueryWriteDepth = 0
+    // 跳转恢复窗口：宿主切会话时可能自己 dispatch 非受信任的 input（把查询清空），
+    // 这段时间内忽略非受信任 input，只有真实键盘输入（isTrusted）才驱动 lane 的 updateQuery。
+    var laneRestoreInputGuardUntil = 0
+    var laneDiagCount = 160 // 诊断已收尾（2026-12-27）：临时 lane-* 日志停用；保留 laneDiag 调用点避免大改，后续清理时可一并移除
+    function laneDiag(kind, extra) {
+      if (laneDiagCount >= 160) return
+      laneDiagCount += 1
+      try {
+        var payload = Object.assign({ action: 'debug', kind: 'lane-' + kind }, extra || {})
+        Promise.resolve(callApi(payload)).catch(function () { /* ignore */ })
+      } catch (e) { /* ignore */ }
+    }
     function writeNativeQuery(value) {
       if (typeof document === 'undefined') return
       var input = document.querySelector('[class*="searchSlot"] input')
@@ -1191,7 +1207,12 @@ var PAGE_SIZE = 10
         : null
       if (descriptor && typeof descriptor.set === 'function') descriptor.set.call(input, value)
       else input.value = value
-      input.dispatchEvent(new Event('input', { bubbles: true }))
+      nativeQueryWriteDepth += 1
+      try {
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      } finally {
+        nativeQueryWriteDepth -= 1
+      }
     }
 
     function selectKind(kind) {
@@ -1458,6 +1479,30 @@ var PAGE_SIZE = 10
     // ── 跳转与定位 ──────────────────────────────────────────────────────────
     var appCtx = null
     var jumpToken = 0
+    // LANE_MODE 下 0.4 切会话会重建左栏 DOM（换新的 [class*="searchSlot"] 元素）。
+    // effect 里把 bindSlot 挂到这里；跳转后多次尝试改绑新槽位并保留当前查询/结果。
+    var rebindLaneSlot = null
+    // 跳转后 guard 期结束时的复查：新槽位最终仍未展开才清空（避免切会话过渡期被误判为收起）。
+    var recheckLaneClosedAfterJump = null
+    var laneJumpGuardUntil = 0
+    // 跳转前保存的 lane 快照：若宿主在切会话时把搜索框收起/清空，guard 结束后用它恢复面板（并主动重新展开）。
+    var laneJumpRestore = null
+    var laneJumpRestorePending = false
+    function scheduleLaneRebind() {
+      var delays = [0, 80, 200, 450, 900, 1600, 2600, 3800, 5200, 6500]
+      for (var i = 0; i < delays.length; i += 1) {
+        ;(function (delay) {
+          setTimeout(function () {
+            if (typeof rebindLaneSlot === 'function') {
+              try { rebindLaneSlot() } catch (e) { /* 下个时间点再试 */ }
+            }
+            if (delay >= 5200 && typeof recheckLaneClosedAfterJump === 'function') {
+              try { recheckLaneClosedAfterJump() } catch (e) { /* ignore */ }
+            }
+          }, delay)
+        })(delays[i])
+      }
+    }
 
     /**
      * 点击结果：先关浮层、打开会话。turn 已知（展开命中）直接定位；
@@ -1486,6 +1531,16 @@ var PAGE_SIZE = 10
         return
       }
       var token = ++jumpToken
+      if (LANE_MODE) {
+        // 切会话后宿主会重建左栏：面板要跟着新槽位继续开，不能因旧槽位消失/抖动被关掉，
+        // 否则下方的官方搜索结果会露出来。
+        laneJumpGuardUntil = Date.now() + 4500
+        laneJumpRestore = Object.assign({}, state)
+        laneJumpRestorePending = true
+        laneRestoreInputGuardUntil = Date.now() + 8000
+        laneDiag('jump', { seq: seq === null || seq === undefined ? -1 : seq, q: state.query, committed: !!state.committedQuery, items: (state.items || []).length, page: state.page })
+        scheduleLaneRebind()
+      }
       if (seq === null || seq === undefined) return // 标题匹配：只打开
       // 统一走一次 locate：不只用它拿 turn，也拿 peerIndex（该轮里第几条消息）。
       // DOM 只有 data-chat-turn，没有消息级锚点，靠这个序号才能在轮内区分。
@@ -1653,7 +1708,19 @@ var PAGE_SIZE = 10
     function kickLoadThrough(sessionId, seq) {
       try {
         var sessions = appCtx && typeof appCtx.get === 'function' ? appCtx.get('sessions') : undefined
-        if (!sessions || typeof sessions.using !== 'function') return
+        if (!sessions) return
+        // DSH 0.4：chat 包直接取 ctx.sessions.binding(sessionId).session.loadThrough(seq)。
+        // 旧入口 sessions.using(..., { source: 'controllerOperation' }) 在 0.4 里可能被拒，
+        // 静默失败 → 目标轮次若不在已渲染范围就永远等不到（9s 后 toast「定位超时」）。
+        if (typeof sessions.binding === 'function') {
+          var binding = sessions.binding(sessionId)
+          var live = binding && binding.session
+          if (live && typeof live.loadThrough === 'function') {
+            Promise.resolve(live.loadThrough(seq)).catch(function () { /* 定位是增强项 */ })
+            return
+          }
+        }
+        if (typeof sessions.using !== 'function') return
         Promise.resolve(sessions.using(sessionId, { source: 'controllerOperation' }, function (ref) {
           return ref.binding.session.loadThrough(seq)
         })).catch(function () { /* 定位是增强项 */ })
@@ -2595,6 +2662,12 @@ var PAGE_SIZE = 10
           var current = readCurrentSessionId()
           if (current === null) return
           if (state.sessionScope === current) return
+          if (laneJumpRestorePending || laneJumpGuardUntil > Date.now() || laneJumpRestore !== null) {
+            // 这次会话变化是 lane 自己跳转造成的：只更新「当前会话」标记，保留查询/结果/面板。
+            // 否则这个 600ms 轮询会在跳转后 0.6s 内把搜索结果清空（0.4 复现到的根因）。
+            setState({ sessionScope: current, scopeInitialized: true })
+            return
+          }
           setState({
             sessionScope: current,
             scopeInitialized: true,
@@ -2705,6 +2778,8 @@ var PAGE_SIZE = 10
 
       // 标题匹配合并：正文之外、标题包含关键词的会话，最多 10 个。
       var titleMatches = React.useMemo(function () {
+        // 标题命中只在「会话」档合并显示；「聊天记录」档只显示消息正文命中，不混入会话名称命中。
+        if (st.mode !== 'session') return EMPTY_ITEMS
         if (st.status !== 'done' || !st.committedQuery || !sessionsSnap) return EMPTY_ITEMS
         var byId = sessionsSnap.byId
         if (!byId || typeof byId !== 'object') return EMPTY_ITEMS
@@ -2742,7 +2817,7 @@ var PAGE_SIZE = 10
           })
         }
         return out
-      }, [st.status, st.committedQuery, st.items, sessionsSnap])
+      }, [st.mode, st.status, st.committedQuery, st.items, sessionsSnap])
 
       var displayed = React.useMemo(function () {
         if (!titleMatches.length) return rows
@@ -3319,6 +3394,10 @@ var PAGE_SIZE = 10
           left: position.left + 'px',
           width: position.width + 'px',
           maxHeight: position.maxHeight + 'px',
+          // DSH 0.4 的原生搜索框自带全文搜索结果列表（.searchTree 等）铺在左栏里；
+          // 只要有查询词就把本面板撑到窗口底，整块盖住原生结果，避免两套结果混在一起。
+          // 空态（无查询词）保持自适应高度，和 0.3 一样露出下面的会话列表。
+          height: hasQuery ? position.maxHeight + 'px' : undefined,
           WebkitAppRegion: 'no-drag',
         } : { WebkitAppRegion: 'no-drag' },
       },
@@ -3454,6 +3533,12 @@ var PAGE_SIZE = 10
 
         // 原生输入框在打字：把值同步过来，由本插件做跨会话的语料级搜索。
         function onInput(event) {
+          if (nativeQueryWriteDepth > 0) return
+          if (Date.now() < laneRestoreInputGuardUntil && event.isTrusted === false) {
+            laneDiag('input-ignored', { v: String((event.target && event.target.value) || '').slice(0, 30) })
+            return
+          }
+          laneDiag('input', { v: String((event.target && event.target.value) || '').slice(0, 30), trusted: event.isTrusted })
           var target = event.target
           if (!target || typeof target.closest !== 'function') return
           if (!target.closest('[class*="searchSlot"]')) return
@@ -3466,6 +3551,26 @@ var PAGE_SIZE = 10
         // 只观察那一个元素的一个属性，而且我们从不改它——不存在自触发。
         var slotObserver = null
         var slotTimer = null
+        function clearLaneClosedState() {
+          laneDiag('clear', { q: state.query, committed: !!state.committedQuery, items: (state.items || []).length })
+          // 真正收起/关闭：同时作废跳转恢复上下文。
+          laneJumpRestorePending = false
+          laneJumpGuardUntil = 0
+          laneJumpRestore = null
+          laneRestoreInputGuardUntil = 0
+          // 宿主清空并收起了输入框：把我们的查询一起复位，否则下次打开还是旧结果。
+          setState({
+            open: false,
+            query: '',
+            committedQuery: '',
+            items: EMPTY_ITEMS,
+            status: 'idle',
+            error: null,
+            page: 1,
+            historyDeleting: false,
+            historyExpanded: false,
+          })
+        }
         function bindSlot() {
           var slot = document.querySelector('[class*="searchSlot"]')
           if (!slot) return false
@@ -3475,6 +3580,7 @@ var PAGE_SIZE = 10
             slotObserver = null
           }
           slotObserver = new MutationObserver(function () {
+            laneDiag('obs', { exp: /searchSlotExpanded/.test(slot.className), guard: Date.now() < laneJumpGuardUntil, q: state.query, committed: !!state.committedQuery, items: (state.items || []).length, open: state.open })
             if (/searchSlotExpanded/.test(slot.className)) {
               // 宿主把搜索框展开了（点按钮 / 快捷键 / 切回来）：面板跟着开。
               // 由状态驱动而不是靠这一次 click，切换会话后也不会漏掉。
@@ -3482,26 +3588,86 @@ var PAGE_SIZE = 10
               syncNativePlaceholder()
               return
             }
-            // 宿主清空并收起了输入框：把我们的查询一起复位，否则下次打开还是旧结果。
-            setState({
-              open: false,
-              query: '',
-              committedQuery: '',
-              items: EMPTY_ITEMS,
-              status: 'idle',
-              error: null,
-              page: 1,
-              historyDeleting: false,
-              historyExpanded: false,
-            })
+            // 0.4：切会话（包括 lane 自己点结果跳转）会重建左栏，槽位元素换新。
+            // 旧槽位失去 expanded 不代表用户收起了搜索：若 DOM 里已有新槽位，改绑它并保留状态。
+            var fresh = document.querySelector('[class*="searchSlot"]')
+            if (fresh && fresh !== slot) {
+              bindSlot()
+              return
+            }
+            if (Date.now() < laneJumpGuardUntil) {
+              // 刚发起的跳转的过渡期：宿主切会话会重建/短暂收起搜索框——不要清空查询与结果。
+              // 300ms 后尝试立即恢复（重新展开宿主搜索框 + 写回查询）；guard 到期后还有兜底。
+              setTimeout(function () {
+                if (typeof recheckLaneClosedAfterJump === 'function') {
+                  try { recheckLaneClosedAfterJump() } catch (e) { /* ignore */ }
+                }
+              }, 300)
+              return
+            }
+            clearLaneClosedState()
           })
           slotObserver.observe(slot, { attributes: true, attributeFilter: ['class'] })
           // 绑定时就已经是展开态（切换会话后转回来）：立刻补一次打开。
           if (/searchSlotExpanded/.test(slot.className)) {
             setState({ open: true, positionTick: (state.positionTick || 0) + 1 })
             syncNativePlaceholder()
+            if (state.query) {
+              // 新槽位的输入框可能是空的：只在值确实不一致时写回；
+              // writeNativeQuery 派发的 input 已被 onInput 忽略，不会再触发一次搜索/回到第一页。
+              setTimeout(function () {
+                try {
+                  var now = document.querySelector('[class*="searchSlot"] input')
+                  if (now && now.value !== state.query) writeNativeQuery(state.query)
+                } catch (e) { /* ignore */ }
+              }, 40)
+            }
           }
           return true
+        }
+        rebindLaneSlot = bindSlot
+        // 跳转后恢复 lane 面板：宿主切会话可能把搜索框收起或清空查询/结果。
+        // 由 observer 收起分支（300ms 后）/rebind 定时器尾段调用；laneJumpRestorePending 防重入。
+        function restoreJumpedSearch() {
+          if (!laneJumpRestorePending) return
+          var snap = laneJumpRestore
+          laneJumpRestorePending = false
+          laneJumpRestore = null
+          if (!snap) return
+          laneRestoreInputGuardUntil = Math.max(laneRestoreInputGuardUntil, Date.now() + 3000)
+          var cur = document.querySelector('[class*="searchSlot"]')
+          laneDiag('restore', { snapQ: snap && snap.query, stateQ: state.query, committed: !!state.committedQuery, items: (state.items || []).length, exp: !!(cur && /searchSlotExpanded/.test(cur.className)) })
+          if (!cur) { clearLaneClosedState(); return }
+          // 0.4 切会话后宿主可能把搜索框收起：lane 主动重新展开它（模拟点搜索框，宿主 onClick → changeSearchExpanded(true)）。
+          if (!/searchSlotExpanded/.test(cur.className)) {
+            var trigger = cur.querySelector('[class*="search"]')
+            if (trigger && typeof trigger.click === 'function') { try { trigger.click() } catch (e) { /* ignore */ } }
+          }
+          // 跳转已改变当前会话：sessionScope 必须同步为新会话，否则 600ms 轮询会再次判定「切了会话」并清空。
+          var liveSession = null
+          try { liveSession = readCurrentSessionId() } catch (e) { liveSession = null }
+          // 如果宿主清空了查询/结果，用跳转前的快照恢复；否则只重新 open。
+          if (!state.query && snap.query) {
+            setState(Object.assign({}, snap, { sessionScope: liveSession || state.sessionScope, open: true, positionTick: (state.positionTick || 0) + 1 }))
+          } else {
+            setState({ sessionScope: liveSession || state.sessionScope, open: true, positionTick: (state.positionTick || 0) + 1 })
+          }
+          try { syncNativePlaceholder() } catch (e) { /* ignore */ }
+          laneJumpGuardUntil = 0
+          setTimeout(function () {
+            try { if (snap.query && state.query) writeNativeQuery(state.query) } catch (e) { /* ignore */ }
+            // 展开没成功（宿主不给开）就退回关闭，避免留下没有输入框的空面板。
+            setTimeout(function () {
+              var now = document.querySelector('[class*="searchSlot"]')
+              if (!now || !/searchSlotExpanded/.test(now.className)) clearLaneClosedState()
+            }, 500)
+          }, 160)
+        }
+        recheckLaneClosedAfterJump = function () {
+          if (laneJumpRestorePending) { restoreJumpedSearch(); return }
+          if (Date.now() < laneJumpGuardUntil) return
+          var now = document.querySelector('[class*="searchSlot"]')
+          if (!now || !/searchSlotExpanded/.test(now.className)) clearLaneClosedState()
         }
         if (!bindSlot()) {
           // 首帧可能还没渲染出左栏：低频重试，10 秒后放弃（不做全局观察）。
@@ -3515,13 +3681,57 @@ var PAGE_SIZE = 10
           }, 500)
         }
 
+        // DSH 0.4：宿主在 document 捕获阶段监听 click——展开态且查询词为空时，
+        // 点在搜索框 searchRoot 之外的任何位置都会收起搜索框。本面板挂在 shell.overlay，
+        // 不在 searchRoot 里 → 空态点面板内任何按钮（页签、最近搜索、筛选…）都会被
+        // 宿主当成「点外部」收起输入框，面板随之退出。
+        // 在 window 捕获阶段（一定早于 document 捕获）临时让 searchRoot.contains(target)
+        // 对面板 `.ss-root` 内的目标返回 true，宿主就不会当作外部点击；随后恢复原方法。
+        function onWindowClickCapture(event) {
+          if (!LANE_MODE) return
+          var t = event.target
+          if (!t || typeof t.closest !== 'function') return
+          if (!t.closest('.ss-root')) {
+            // 用户点了 lane 面板之外、但属于宿主搜索槽位的东西（×、搜索框本身等）：
+            // 取消跳转保护，让真实收起立即生效，不用等 guard 到期。
+            if (t.closest('[class*="searchSlot"]')) { laneJumpGuardUntil = 0; laneJumpRestore = null }
+            return
+          }
+          var slot = document.querySelector('[class*="searchSlot"]')
+          if (!slot) return
+          var root = slot.querySelector('[class*="search"]')
+          if (!root || typeof root.contains !== 'function') return
+          if (root.contains.__dshLanePatched) return
+          var orig = root.contains
+          var patched = function (node) {
+            if (node && typeof node.closest === 'function' && node.closest('.ss-root')) return true
+            return orig.call(this, node)
+          }
+          patched.__dshLanePatched = true
+          root.contains = patched
+          setTimeout(function () {
+            if (root.contains === patched) delete root.contains
+          }, 0)
+        }
+
+        function onWindowKeyCapture(event) {
+          // Esc 收起宿主搜索框时同样取消跳转保护，避免延迟关闭。
+          if (event.key === 'Escape') { laneJumpGuardUntil = 0; laneJumpRestore = null }
+        }
+
         document.addEventListener('click', onClick, true)
         document.addEventListener('input', onInput, true)
+        window.addEventListener('click', onWindowClickCapture, true)
+        window.addEventListener('keydown', onWindowKeyCapture, true)
         return function () {
           document.removeEventListener('click', onClick, true)
           document.removeEventListener('input', onInput, true)
+          window.removeEventListener('click', onWindowClickCapture, true)
+          window.removeEventListener('keydown', onWindowKeyCapture, true)
           if (slotTimer !== null) clearInterval(slotTimer)
           if (slotObserver !== null) slotObserver.disconnect()
+          rebindLaneSlot = null
+          recheckLaneClosedAfterJump = null
         }
       }, 'session-search: lane input')
 

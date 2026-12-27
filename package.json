@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-search-lane",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "把会话搜索做进左栏：搜索框由侧边栏原生按钮唤起，结果铺在会话列表的位置上，按「会话标题 / 聊天记录」两个维度检索。An in-sidebar session search for DeepSeek Harness: reuse the native sidebar search field, render results over the session list, and switch between session-title and message-body search.",
   "type": "module",
   "license": "MIT",
@@ -56,7 +56,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": "^0.3.0-0"
+    "dsh": ">=0.3.0-0 <0.5.0-0"
   },
   "publishConfig": {
     "access": "public"

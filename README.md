@@ -45,19 +45,44 @@ is one tab away.
 
 ## 安装
 
-要求：**DSH 0.3.x**（`^0.3.0-0`）、Node.js ≥ 20。无第三方运行时依赖、无构建步骤。
+要求：**DSH 0.3.x 或 0.4.x**（`>=0.3.0-0 <0.5.0-0`，0.4.0-rc.1 已实测）、Node.js ≥ 20。无第三方运行时依赖、无构建步骤。
 
 ```bash
+# 从 npm
+dsh plugin --profile desktop add dsh-session-search-lane@latest
+
 # 从 GitHub
 dsh plugin --profile desktop add github:Twelve212/dsh-session-search-lane
 
 # 本地 tarball
 npm pack
-dsh plugin --profile desktop add /absolute/path/to/dsh-session-search-lane-0.1.0.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-session-search-lane-0.2.0.tgz
 ```
 
 装完**完全退出并重新打开** DeepSeek Harness。插件会以 bundle patch 的形式挂进来，
 自带一个隔离的内存 `session-query-sqlite` 索引，不动你 profile 里原有的索引配置。
+
+### ⚠️ DSH 0.4+ 必做：禁用官方会话全文搜索
+
+DSH 0.4 的侧边栏自带官方「会话全文搜索」（内置插件 `@deepseek-ai/dsh-session-search-sqlite`，
+条目 id `session-search-sqlite` / entryId `include:session-search-sqlite`）。它和本插件共用左栏的搜索框：
+一旦输入查询词，宿主自己也会渲染官方的搜索结果树，与本插件的结果面板叠在一起（官方结果会从面板下方露出，
+跳转时两套搜索的状态也会互相干扰）。
+
+**请在使用本插件前禁用官方会话全文搜索：**
+
+1. 在 DSH 的插件管理 / profile 配置里，把内置条目 **`session-search-sqlite`**（entryId `include:session-search-sqlite`）设为**禁用**；
+2. **完全退出并重新启动** DSH；
+3. 确认该条目不再处于 active 状态。
+
+副作用（禁用前请知悉）：
+
+- 官方侧边栏的全文搜索（标题 / 正文 / 思考 / 工具调用内容）不再执行、不再返回结果；
+- 模型侧的会话搜索工具（官方 `@deepseek-ai/dsh-experimental-session-search` 提供的 `session_search` 等 5 个只读工具）也随之不可用。
+
+本插件**不依赖**官方搜索服务：正文检索用的是自己隔离的内存 `session-query-sqlite` 索引，
+被禁用的只是官方的 `session-search-sqlite`。如需恢复官方搜索，重新启用该内置条目并重启，
+同时建议禁用本插件——两套搜索不要同时开。
 
 ## 使用
 
@@ -84,7 +109,8 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-session-search-lane-0.1.0
   后者带左右内边距（实测 `left:8 / width:268`，左栏根是 `left:0 / width:280`），
   直接用它面板会缩一圈。
 - **显隐由宿主搜索框的 class 驱动**：观察 `searchSlot` 是否带 `searchSlotExpanded`，
-  展开就开面板、收起就关。比「猜点击事件」可靠，切换会话重建 DOM 也不会漏。
+  展开就开面板、收起就关。DSH 0.4 切会话会重建 `searchSlot` 元素，因此还要在 DOM 里发现新槽位后改绑并保留查询/结果；光靠旧槽位的收起事件会把「跳转」误判成「用户关闭」。
+- **DSH 0.4 的补充**：①宿主在 `document` 捕获阶段判断「点外部收起」且空查询时才收起——在 `window` 捕获阶段对面板内的点击临时让 `searchRoot.contains(target)` 为真即可避免误收起；②宿主会在切会话时把搜索框收起/清空——lane 在跳转前保存状态快照，guard 结束后主动重新展开并写回查询；③每 600ms 读 localStorage 当前会话 id 的轮询在 lane 自己点结果跳转时会误判为「用户切了会话」而清空 state——跳转窗口内只更新 scope 不清空。
 - **不监听页面 `scroll`**：位置只由布局决定，挂捕获阶段的 scroll 会让面板跟着滚、
   还会把滚动事件传给下面的会话列表。
 - **点击拦截在捕获阶段完成**：宿主 × 与「点外部收起」都是它自己的逻辑，
@@ -95,7 +121,9 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-session-search-lane-0.1.0
 
 ## 已知限制
 
-- 左栏定位依赖 DSH 0.3.x 的 `data-sidebar-workspace-header` 属性；0.2.x 上会退化成固定宽度。
+- 左栏定位依赖宿主 `data-sidebar-workspace-header` 与 `searchSlot` / `searchSlotExpanded` 类名（DSH 0.3.x 与 0.4.0-rc.1 上均存在）；未来大版本改动左栏结构时需重新校准。更早的 0.2.x 上会退化成固定宽度。
+- DSH 0.4+ 必须禁用官方会话全文搜索（`session-search-sqlite`），否则官方结果会与本插件面板叠在一起；见上文「DSH 0.4+ 必做」。
+- 「聊天记录」档只显示消息正文命中（不再在末尾合并会话标题命中——按标题找会话请用「会话」档）。
 - 「会话」档走本地标题匹配，会话数量很大时首次搜索依赖 `readTitleSnapshots` 的批量读取，
   冷启动可能有一两秒延迟（之后有缓存）。
 - 面板宽度按左栏根容器计算，如果将来 DSH 改成可折叠/悬浮侧栏，需要重新校准。

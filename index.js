@@ -1696,7 +1696,11 @@ async function loadTurnEntry(provider, sessionId) {
         //   `13:input-message<uuid>`（用户）/ `14:assistant-step<turn>:<step>`（助手）
         // 助手那条带 turn:step，能直接对上 DOM；用户消息每轮只有一条，用「该轮第一个
         // user 行」匹配即可。
-        if (event.type === 'user/message' && event.data?.source?.kind === 'user') {
+        // DSH 0.4：插件发起的 user/message（source.kind 形如 plugin:dsh-restart-plus）也是开启新轮的用户侧消息——
+        // dsh-restart-plus 的 resume 续接在 UI 里显示为「收到执行请求」通知消息；搜索索引会收录它，
+        // 但旧逻辑只收 source.kind === 'user'，导致它 msgKind=null、peerSeqs 缺项，点击时定位不到。
+        const sourceKind = event.data?.source?.kind
+        if (event.type === 'user/message' && (sourceKind === 'user' || (typeof sourceKind === 'string' && sourceKind.indexOf('plugin:') === 0))) {
           messages.push({ seq: event.seq, turn: currentTurn, kind: 'user', step: null })
         } else if (event.type === 'assistant/message') {
           const step = Number.isInteger(event.data?.step) ? event.data.step : null
