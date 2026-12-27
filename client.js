@@ -529,6 +529,15 @@ var PAGE_SIZE = 10
         .ss-field,.ss-bar-clear,.ss-switch,.ss-switch>span,.ss-row,.ss-row-more,.ss-hit,.ss-chip{transition:none}
         .ss-spinner,.ss-progress:after{animation:none}
       }
+      /* 运行时保护（0.2.1）：官方会话全文搜索仍在运行时，临时隐藏它的结果树（.searchTree 等），
+         避免与 lane 的结果面板叠在一起；面板顶部同时给出醒目提示，告知去禁用内置条目。 */
+      html.dsh-lane-active [class*="searchTree"],
+      html.dsh-lane-active [class*="searchTail"],
+      html.dsh-lane-active [class*="searchMore"] { display: none !important; }
+      .ss-official-warn{flex:none;margin:6px 10px 0;padding:7px 9px;border-radius:8px;
+        background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.5);
+        color:var(--dsw-alias-label-primary);font:var(--ss-f-xxs);line-height:1.45}
+      .ss-official-warn b{font-weight:600}
     `
 
     /**
@@ -787,6 +796,8 @@ var PAGE_SIZE = 10
       tookMs: 0,
       activeIndex: -1,
       open: false,
+      // 运行时保护：检测到官方会话全文搜索结果树（说明内置 session-search-sqlite 仍启用）。
+      officialSearchActive: false,
       expanded: EMPTY_MAP,
       expanding: EMPTY_MAP,
       cachedHits: EMPTY_MAP,
@@ -848,6 +859,22 @@ var PAGE_SIZE = 10
     function setState(patch) {
       state = Object.assign({}, state, patch)
       publishStore()
+    }
+
+    /**
+     * 运行时保护：检测宿主是否仍在渲染官方会话全文搜索的结果树（.searchTree）。
+     * 出现说明内置 session-search-sqlite 仍启用——官方结果在 CSS 下已临时隐藏，
+     * 同时把 state.officialSearchActive 置真让面板顶部显示「请禁用」的提示条。
+     * 只做只读 querySelector（由 600ms 轮询调用），不新增全局 observer，避免自触发。
+     */
+    function syncOfficialConflict() {
+      if (!LANE_MODE || typeof document === 'undefined') return
+      var on = false
+      try { on = document.querySelector('[class*="searchTree"]') !== null } catch (e) { on = false }
+      if (!!on !== !!state.officialSearchActive) {
+        setState({ officialSearchActive: !!on })
+        if (on) console.warn('[dsh-session-search-lane] 检测到官方会话全文搜索仍在启用：请禁用内置条目 session-search-sqlite（include:session-search-sqlite）并重启 DSH；官方结果已临时隐藏。详见 README。')
+      }
     }
 
     /** 订阅整个 store；宿主 React 很新，但保留 useState 兜底。 */
@@ -2659,6 +2686,8 @@ var PAGE_SIZE = 10
       React.useEffect(function () {
         if (typeof window === 'undefined' || typeof setInterval !== 'function') return
         function checkCurrentSession() {
+          // 运行时保护：顺带检测官方搜索结果树是否出现（官方 search-sqlite 仍启用时）。
+          syncOfficialConflict()
           var current = readCurrentSessionId()
           if (current === null) return
           if (state.sessionScope === current) return
@@ -3230,6 +3259,15 @@ var PAGE_SIZE = 10
           },
           onMouseDown: onDropMouseDown,
         },
+          LANE_MODE && st.officialSearchActive
+            ? h('div', { key: 'official-warn', className: 'ss-official-warn', role: 'alert' },
+              h('b', null, '⚠️ 仍检测到官方会话全文搜索：'),
+              '请在 DSH 插件管理中禁用内置条目 ',
+              h('code', null, 'session-search-sqlite'),
+              '（entryId ',
+              h('code', null, 'include:session-search-sqlite'),
+              '）并重启 DSH；官方结果已临时隐藏。Built-in session search is still enabled — disable it and restart. 详见 README。')
+            : null,
           // 「会话 / 聊天记录」：常驻，空态也显示——它表达的是「这次搜什么」，
           // 而不是「结果的筛选项」，所以不能跟着 hasQuery 一起消失。
           h('div', { key: 'modes', className: 'ss-modes', role: 'tablist' },
@@ -3719,6 +3757,9 @@ var PAGE_SIZE = 10
           if (event.key === 'Escape') { laneJumpGuardUntil = 0; laneJumpRestore = null }
         }
 
+        if (LANE_MODE && typeof document !== 'undefined' && document.documentElement) {
+          document.documentElement.classList.add('dsh-lane-active')
+        }
         document.addEventListener('click', onClick, true)
         document.addEventListener('input', onInput, true)
         window.addEventListener('click', onWindowClickCapture, true)
@@ -3728,6 +3769,10 @@ var PAGE_SIZE = 10
           document.removeEventListener('input', onInput, true)
           window.removeEventListener('click', onWindowClickCapture, true)
           window.removeEventListener('keydown', onWindowKeyCapture, true)
+          if (LANE_MODE && typeof document !== 'undefined' && document.documentElement) {
+            document.documentElement.classList.remove('dsh-lane-active')
+            setState({ officialSearchActive: false })
+          }
           if (slotTimer !== null) clearInterval(slotTimer)
           if (slotObserver !== null) slotObserver.disconnect()
           rebindLaneSlot = null

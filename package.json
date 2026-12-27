@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-search-lane",
-  "version": "0.2.0",
-  "description": "把会话搜索做进左栏：搜索框由侧边栏原生按钮唤起，结果铺在会话列表的位置上，按「会话标题 / 聊天记录」两个维度检索。An in-sidebar session search for DeepSeek Harness: reuse the native sidebar search field, render results over the session list, and switch between session-title and message-body search.",
+  "version": "0.2.1",
+  "description": "把会话搜索做进左栏：搜索框由侧边栏原生按钮唤起，结果铺在会话列表的位置上，按「会话标题 / 聊天记录」两个维度检索。An in-sidebar session search for DeepSeek Harness: reuse the native sidebar search field, render results over the session list, and switch between session-title and message-body search. DSH 0.4+ users: disable the built-in session search first (session-search-sqlite / include:session-search-sqlite) and restart DSH — see README. Since 0.2.1 a runtime guard hides the built-in result tree and shows a warning banner while it is still enabled.",
   "type": "module",
   "license": "MIT",
   "author": "Twelve212 (fork maintainer)",

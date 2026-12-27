@@ -3,6 +3,11 @@
 本仓库自 `0.1.0` 起使用**独立版本号**，与上游 `dsh-session-search-bar` 的版本线不互通。
 分叉基线是上游的 `1.0.0`。
 
+## 0.2.1 — 2026-12-27
+
+- **运行时保护（不依赖用户读 README）**：① 挂载期间给 `<html>` 加 `dsh-lane-active`，临时隐藏官方会话全文搜索的结果树（`[class*="searchTree"]` / `searchTail` / `searchMore`，`display:none !important`）；② 原有 600ms 轮询里顺便做一次只读 `document.querySelector('[class*="searchTree"]')` 检测（不新增全局 observer），若发现官方搜索仍在运行，面板顶部显示中英文醒目警告条（「仍检测到官方会话全文搜索：请在 DSH 插件管理中禁用内置条目 session-search-sqlite（entryId include:session-search-sqlite）并重启 DSH；官方结果已临时隐藏」，并 `console.warn` 一次）；③ 按 README 禁用官方搜索并重启后，官方结果树不再渲染，警告条自动消失。运行时保护只是兜底，官方搜索服务本身（及模型侧 `session_search` 等工具）仍需按 README 禁用。
+- 文档：**README 顶部新增中英双语「⚠️ DSH 0.4+ 用户请先看这里」警告块**（原先只在安装章节后）；「DSH 0.4+ 必做」章节补充运行时保护说明；`package.json` 的 `description` 加入「DSH 0.4+ 先禁用 session-search-sqlite / include:session-search-sqlite」提示（npm 卡片/搜索可见）。
+
 ## 0.2.0 — 2026-12-27
 
 **DSH 0.4.0-rc.1 适配。** 在 DSH 0.4 上使用本插件前，请先禁用官方会话全文搜索
