@@ -62,7 +62,7 @@ dsh plugin --profile desktop add github:Twelve212/dsh-session-search-lane
 
 # 本地 tarball
 npm pack
-dsh plugin --profile desktop add /absolute/path/to/dsh-session-search-lane-0.2.1.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-session-search-lane-0.2.2.tgz
 ```
 
 装完**完全退出并重新打开** DeepSeek Harness。插件会以 bundle patch 的形式挂进来，
