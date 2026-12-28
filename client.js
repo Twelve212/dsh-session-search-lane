@@ -1174,18 +1174,30 @@ var PAGE_SIZE = 10
       }, patch || {}))
     }
 
+    /** 0.2.7：筛选归默认——搜索栏完全关闭后，下次打开不再沿用上次的排序 / 时间 / 类型筛选。 */
+    function defaultFilters() {
+      return {
+        sort: 'relevance',
+        timePreset: 'all',
+        since: null,
+        until: null,
+        kinds: [],
+        filterOpen: false,
+      }
+    }
+
     function openDropdown() {
       if (!state.open) setState({ open: true })
     }
     function closeDropdown() {
       if (!state.open) return
       // 空态的开关属于「这一次打开」，关掉就复位：下次点开是干净的收起态，
-      // 不会一进来就是一排 ×。
-      setState({
+      // 不会一进来就是一排 ×。筛选同样属于「这一次搜索」，关掉即归默认。
+      setState(Object.assign({
         open: false,
         historyDeleting: false,
         historyExpanded: false,
-      })
+      }, defaultFilters()))
     }
 
     function updateQuery(value) {
@@ -3137,7 +3149,8 @@ var PAGE_SIZE = 10
           // 点到窗口空白处（外部）关闭搜索栏时，同时把输入框的文字清掉：
           // 「关掉」在用户语义里就是「这次搜索结束了」，留着残词下次点开还要再删一次。
           if (state.query !== '' || state.committedQuery !== '') {
-            resetToIdle({ query: '', open: false })
+            // 0.2.7：关闭即结束这次搜索——查询与筛选一起归默认。
+            resetToIdle(Object.assign({ query: '', open: false }, defaultFilters()))
             return
           }
           closeDropdown()
@@ -3868,7 +3881,9 @@ var PAGE_SIZE = 10
           laneJumpRestore = null
           laneRestoreInputGuardUntil = 0
           // 宿主清空并收起了输入框：把我们的查询一起复位，否则下次打开还是旧结果。
-          setState({
+          // 0.2.7：筛选也一并归默认（相关度 / 不限时间 / 全部类型）——完全关闭搜索栏后再打开，
+          // 不能还沿用上一次的「今天 + 最早」等筛选。
+          setState(Object.assign({
             open: false,
             query: '',
             committedQuery: '',
@@ -3878,7 +3893,7 @@ var PAGE_SIZE = 10
             page: 1,
             historyDeleting: false,
             historyExpanded: false,
-          })
+          }, defaultFilters()))
         }
         function bindSlot() {
           var slot = document.querySelector('[class*="searchSlot"]')

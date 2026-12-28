@@ -9,6 +9,7 @@
 - **搜索框右侧加文字「搜索」按钮**：按主流搜索栏布局，左侧放大镜恢复宿主默认行为（装饰/聚焦，不再拦截点击、不再改 title）；在 `.search` 内右侧 padding 区绝对定位注入 `.ss-search-btn`（文字「搜索」/「Search」，视觉上在圆角框外、× 的右侧，仿 B 站布局）；`.search` 自身边框透明、用 `::before` 画右侧留 46px 的圆角框（不改宿主 `.search` 的 `width:100%`/flex，否则 `.searchSlot` 会塌缩）；展开时 `padding-right:52px`（× 左移）。点击 = 提交当前查询（重置 `page=1, hitsLimit=20, activeIndex=-1`；空查询只聚焦输入框）。查重在 `slot.querySelector('.ss-search-btn')` 做（避免每次渲染重复插按钮）。展开时才显示；旧插件遗留的 `dsh-search-tabs` 页签条在 lane 下隐藏（有查询时会露出两条竖线）。去掉「按 Enter 搜索」提示条（`.ss-pending-hint`）——Enter 提交搜索的行为保留。
 - **未提交时显示空态**：只输入、还没点「搜索」或按 Enter 时（`query !== committedQuery` 且不在 loading）面板显示空态（最近搜索），不再显示结果态骨架/上轮结果；提交（loading / 已出结果 / 出错）后才进入结果态（`hasQuery` 判定改为基于 `committedQuery` + `status === 'loading'`）。
 - **加载提示统一为一条进度条**：搜索中 / 翻页加载 / 跳转定位共用同一条 `.ss-lane-progress`（2px 滑动条，绝对定位在面板最上沿——搜索栏与面板之间那道缝的下缘，仿浏览器加载条，不占布局）。去掉「搜索中…」文字行与「正在跳转到命中位置…」浮层；失败提示保留。`laneJumpRestore` 恢复时保留 `jumping`。
+- **修复筛选在关闭后仍生效**：完全关闭搜索栏（宿主收起 / 点外部 / Esc）后，排序、消息时间与类型筛选（相关度 / 不限 / 全部）一并复位为默认，下次打开不再沿用上次的筛选；清空查询（×）不重置筛选。
 - **修复重启后历史与页签不一致**：`state.history` 初值原写死 `loadHistory('session')`，默认档位改成「聊天记录」后导致重启首屏页签是「聊天记录」、下面列出的却是会话搜索的历史词（切一次页签才纠正）。初值改为 `loadHistory('message')`。
 - **跳转后的选中态**：点击结果跳转后该结果行保持选中样式（`state.selectedRowKey`、`.ss-row.is-selected` 左侧主题色竖条 + 浅色底）；新搜索 / 清空 / 切词时清除选中；`laneJumpRestore` 快照带上选中行，恢复后仍高亮。
 - **移除键盘选择**：去掉 ↑/↓ 选择结果、Enter 打开高亮结果的功能（`onInputKeyDown` 与 `onLaneNativeKeydown` 的 ArrowUp/ArrowDown 分支、行内 Enter/Space 打开一并删除）；**Enter 仍只用于提交搜索**。`moveActive` 与 `activeIndex` 滚动 effect 删除。
