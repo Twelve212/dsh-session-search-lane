@@ -3491,11 +3491,6 @@ var PAGE_SIZE = 10
           },
           onMouseDown: onDropMouseDown,
         },
-          // 0.2.7：搜索中 / 翻页加载 / 跳转定位统一只用顶部一条进度条（贴在搜索栏下方缝隙，
-          // 仿浏览器加载条）；不再显示「搜索中…」文字行或「正在跳转…」浮层。
-          LANE_MODE && laneBusy
-            ? h('div', { key: 'lane-progress', className: 'ss-progress ss-lane-progress', role: 'progressbar', 'aria-label': t('drop.searching') })
-            : null,
           // 「会话 / 聊天记录」：常驻，空态也显示——它表达的是「这次搜什么」，
           // 而不是「结果的筛选项」，所以不能跟着 hasQuery 一起消失。
           h('div', { key: 'modes', className: 'ss-modes', role: 'tablist' },
@@ -3682,6 +3677,12 @@ var PAGE_SIZE = 10
               clearQuery(false)
             },
           }, h(BackIcon, { size: 16 }))
+          : null,
+        // 0.2.7：搜索中 / 翻页加载 / 跳转定位统一只用顶部一条进度条。它必须是 .ss-root 的
+        // **直接子元素**，靠 absolute 定位（固定在面板最上沿、不参与 flex 布局）——之前误放在
+        // .ss-drop 内，选择器不匹配，成了文档流里的 2px 块，一亮就把下方窗口往下顶 2px。
+        LANE_MODE && st.open && laneBusy
+          ? h('div', { key: 'lane-progress', className: 'ss-progress ss-lane-progress', role: 'progressbar', 'aria-label': t('drop.searching') })
           : null,
         h('div', {
           className: 'ss-bar',
