@@ -3,6 +3,12 @@
 本仓库自 `0.1.0` 起使用**独立版本号**，与上游 `dsh-session-search-bar` 的版本线不互通。
 分叉基线是上游的 `1.0.0`。
 
+## 0.2.8 — 2026-12-28
+
+- **更新商店 / README 展示截图**：`docs/screenshots/empty.png`、`docs/screenshots/result.png` 换成 0.2.7 新界面的两张图（空态历史 + 「聊天记录」搜索结果）；`screenshots.json` 与 README 引用路径不变。
+- **README 环境要求更正**：由「DSH 0.3.x 或 0.4.x」改为「DSH 0.4.x（`>=0.4.0-0 <0.5.0-0`）」，与 `engines.dsh` 一致。
+- 无代码改动：`client.js` / `index.js` 与 0.2.7 完全相同（仅文档 / 展示图 / 版本号变化）。
+
 ## 0.2.7 — 2026-12-28
 
 - **默认档位改为「聊天记录」**：`state.mode` 初始值改为 `message`（原来 `session`）——每次重启 / 重新打开后默认搜正文（会话标题档仍可手动切换）。

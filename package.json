@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-search-lane",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "【DSH 0.4+】0.2.4 起内置运行时保护：自动拦截官方侧边栏搜索（sessions.searchStream 返回空结果）并隐藏官方结果树，无需手动禁用官方插件；仍建议禁用 session-search-sqlite 以省去后台索引开销。把会话搜索做进左栏：搜索框由侧边栏原生按钮唤起，结果铺在会话列表的位置上，按「会话标题 / 聊天记录」两个维度检索。DSH 0.4+ users: the runtime guard intercepts the built-in sidebar search automatically since 0.2.4. An in-sidebar session search: title / message-body tabs with results rendered over the session list.",
   "type": "module",
   "license": "MIT",
