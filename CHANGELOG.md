@@ -3,6 +3,21 @@
 本仓库自 `0.1.0` 起使用**独立版本号**，与上游 `dsh-session-search-bar` 的版本线不互通。
 分叉基线是上游的 `1.0.0`。
 
+## 0.2.7 — 2026-12-28
+
+- **默认档位改为「聊天记录」**：`state.mode` 初始值改为 `message`（原来 `session`）——每次重启 / 重新打开后默认搜正文（会话标题档仍可手动切换）。
+- **搜索框右侧加文字「搜索」按钮**：按主流搜索栏布局，左侧放大镜恢复宿主默认行为（装饰/聚焦，不再拦截点击、不再改 title）；在 `.search` 内右侧 padding 区绝对定位注入 `.ss-search-btn`（文字「搜索」/「Search」，视觉上在圆角框外、× 的右侧，仿 B 站布局）；`.search` 自身边框透明、用 `::before` 画右侧留 46px 的圆角框（不改宿主 `.search` 的 `width:100%`/flex，否则 `.searchSlot` 会塌缩）；展开时 `padding-right:52px`（× 左移）。点击 = 提交当前查询（重置 `page=1, hitsLimit=20, activeIndex=-1`；空查询只聚焦输入框）。查重在 `slot.querySelector('.ss-search-btn')` 做（避免每次渲染重复插按钮）。展开时才显示；旧插件遗留的 `dsh-search-tabs` 页签条在 lane 下隐藏（有查询时会露出两条竖线）。去掉「按 Enter 搜索」提示条（`.ss-pending-hint`）——Enter 提交搜索的行为保留。
+- **未提交时显示空态**：只输入、还没点「搜索」或按 Enter 时（`query !== committedQuery` 且不在 loading）面板显示空态（最近搜索），不再显示结果态骨架/上轮结果；提交（loading / 已出结果 / 出错）后才进入结果态（`hasQuery` 判定改为基于 `committedQuery` + `status === 'loading'`）。
+- **加载提示统一为一条进度条**：搜索中 / 翻页加载 / 跳转定位共用同一条 `.ss-lane-progress`（2px 滑动条，绝对定位在面板最上沿——搜索栏与面板之间那道缝的下缘，仿浏览器加载条，不占布局）。去掉「搜索中…」文字行与「正在跳转到命中位置…」浮层；失败提示保留。`laneJumpRestore` 恢复时保留 `jumping`。
+- **修复重启后历史与页签不一致**：`state.history` 初值原写死 `loadHistory('session')`，默认档位改成「聊天记录」后导致重启首屏页签是「聊天记录」、下面列出的却是会话搜索的历史词（切一次页签才纠正）。初值改为 `loadHistory('message')`。
+- **跳转后的选中态**：点击结果跳转后该结果行保持选中样式（`state.selectedRowKey`、`.ss-row.is-selected` 左侧主题色竖条 + 浅色底）；新搜索 / 清空 / 切词时清除选中；`laneJumpRestore` 快照带上选中行，恢复后仍高亮。
+- **移除键盘选择**：去掉 ↑/↓ 选择结果、Enter 打开高亮结果的功能（`onInputKeyDown` 与 `onLaneNativeKeydown` 的 ArrowUp/ArrowDown 分支、行内 Enter/Space 打开一并删除）；**Enter 仍只用于提交搜索**。`moveActive` 与 `activeIndex` 滚动 effect 删除。
+- **跳转定位修复（插话/多步轮次，第 150 轮）**：根因有三层：①非最后一步的折叠步骤节点高度不是 0 而是折叠条自身高度（实测 27px），`locate` 原来把 `height > 0` 当作已展开；②真正的展开开关是 `[data-disclosure-header]` 内的 `[data-disclosure-row]`（`role=button`、`aria-expanded`），且要先把节点滚进视口、再派发带 `pointerId/isPrimary/buttons` 的 `pointerdown → mousedown → pointerup → mouseup` + `click()` 才会展开（展开后给 2s 轮询宽限期）；③宿主的聊天区（ChatViewport / ScrollFollow）在 `followingTail` 时会把「非读者发起」的滚动立刻 `followTail()` 拉回底部——`scrollIntoView` 必被拉回。现在改用**受控滚动** `scrollNodeToView`：先向 `[data-conversation-scroll]` 派发 `wheel` 意图事件（触发宿主 `onIntent`），再直接设 `scrollTop` 把目标放到视口上 1/3，`inViewport` 轮询重试最多 40 次（`LOCATE_TIMEOUT_MS=20000`）。另外命中步骤展开后自己仍可能不含查询词（第 150 轮命中 `assistant-step150:39` 是折叠的思考步骤），新增 `findTurnTextRange` 在本轮所有可见节点里找真正含查询词的节点，滚到那里并高亮（`inFlow:true`）。
+- **页签（会话 / 聊天记录）垂直居中**：`.ss-mode` 改为 `display:inline-flex; align-items:center; justify-content:center; height:28px; padding:0 1px; line-height:1`（原来上 6 / 下 8 的 padding 让文字偏上）。
+- **环境要求更正**：`package.json` 的 `engines.dsh` 从 `>=0.3.0-0 <0.5.0-0` 改为 `>=0.4.0-0 <0.5.0-0`（运行时保护依赖 DSH 0.4 的 `sessions.searchStream` 与左栏搜索框 DOM；插件市场按 `engines.dsh` 显示「DSH 要求」）。
+- 新增 i18n：`search.button`（搜索 / Search）。
+- 说明：0.2.6 是最后一个按旧 engines 发布的版本；0.2.7 发布后，插件市场显示的环境要求才会更新为 DSH 0.4+。发布前清理了 0.2.7 开发期的临时诊断（`lane-click-diag`、`lane-slot-dom`、`expand-diag`、`exact-hit`、`no-seq-match`）。
+
 ## 0.2.6 — 2026-12-27（本地验证中，未发布）
 
 - 交互改动（方案 C，用户要求）：**两档（会话 / 聊天记录）都改为按 Enter 才提交搜索**。`updateQuery` 不再调用 `scheduleSearch(DEBOUNCE_MS)`（原版 0.1.1 起是输入即搜、200ms 防抖）；输入只更新 `state.query`，不清结果/不改分页；空输入仍回到最近搜索空态。

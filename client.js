@@ -68,7 +68,7 @@ var PAGE_SIZE = 10
     var TITLE_MATCH_LIMIT = 10
     var DEBOUNCE_MS = 200
     var TOAST_MS = 3200
-    var LOCATE_TIMEOUT_MS = 9000
+    var LOCATE_TIMEOUT_MS = 20000
     var LOCATE_POLL_MS = 150
     var LOCATE_API_TIMEOUT_MS = 2000
     var HIGHLIGHT_MS = 2400
@@ -143,6 +143,7 @@ var PAGE_SIZE = 10
       'time.daysAgo': '{n} 天前',
       'toast.openFailed': '无法打开会话',
       'toast.locateTimeout': '已打开会话，但未能自动定位到第 {n} 轮',
+      'search.button': '搜索',
     }
     var DICT_EN = {
       'bar.placeholder': 'Search past sessions…',
@@ -212,6 +213,7 @@ var PAGE_SIZE = 10
       'time.daysAgo': '{n} days ago',
       'toast.openFailed': 'Could not open the session',
       'toast.locateTimeout': 'Opened the session, but could not locate turn {n} automatically',
+      'search.button': 'Search',
     }
 
     /** 把 `{name}` 占位符替换成参数；宿主 locale 的 t 也用同一套语法。 */
@@ -274,7 +276,8 @@ var PAGE_SIZE = 10
       .ss-modes{flex:none;display:flex;align-items:center;justify-content:center;gap:18px;
         padding:8px 12px 0;
         border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.06))}
-      .ss-mode{position:relative;padding:6px 1px 8px;border:none;background:transparent;
+      .ss-mode{position:relative;display:inline-flex;align-items:center;justify-content:center;
+        height:28px;padding:0 1px;border:none;background:transparent;
         color:var(--dsw-alias-label-tertiary);font:inherit;font-size:13px;line-height:1;
         cursor:pointer;white-space:nowrap}
       .ss-mode:hover{color:var(--dsw-alias-label-primary)}
@@ -399,6 +402,9 @@ var PAGE_SIZE = 10
       .ss-row:hover{background:var(--dsw-alias-interactive-bg-hover)}
       .ss-row[data-active=true]{background:var(--dsw-alias-interactive-bg-hover)}
       .ss-row[data-active=true]:before{content:"";position:absolute;left:0;top:6px;bottom:6px;
+        width:2px;border-radius:2px;background:var(--dsw-alias-state-business-primary)}
+      .ss-row.is-selected{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4f8cff) 12%,transparent)}
+      .ss-row.is-selected:before{content:"";position:absolute;left:0;top:6px;bottom:6px;
         width:2px;border-radius:2px;background:var(--dsw-alias-state-business-primary)}
       .ss-row-main{flex:1;min-width:0}
       .ss-row-head{display:flex;align-items:baseline;gap:10px;min-width:0}
@@ -534,7 +540,23 @@ var PAGE_SIZE = 10
       html.dsh-lane-active [class*="searchTree"],
       html.dsh-lane-active [class*="searchTail"],
       html.dsh-lane-active [class*="searchMore"] { display: none !important; }
-      .ss-pending-hint{flex:none;margin:6px 10px 0;padding:5px 9px;border-radius:8px;background:rgba(100,116,139,.10);color:var(--dsw-alias-label-secondary,#666);font:var(--ss-f-xxs);line-height:1.4}
+      /* 0.2.7：框外搜索按钮（仿 B 站）。宿主 .search 是 width:100% 的圆角框（边框/圆角在 .search 上），
+         而 .searchSlot 的宽度（28px→展开）正是靠 .search 的 width:100% 撑开的，不能改它的 width/flex。
+         做法：保持 .search 原样，把它的边框变透明，用 ::before 画一个「右侧留 46px」的圆角框；
+         在 .search 右侧 padding 区绝对定位放「搜索」按钮（框外、× 的右边），input/× 留在框内。 */
+      html.dsh-lane-active [class*="searchSlotExpanded"] > [class*="search"]{position:relative;border-color:transparent!important;padding-right:52px!important}
+      /* 旧的 dsh-search-tabs 页签条在有查询时会显示成两条竖线（被挤成 0 宽的 tab 按钮边框）；
+         lane 自己渲染了「会话 / 聊天记录」页签，这个旧条直接隐藏。 */
+      html.dsh-lane-active .dsh-search-tabs{display:none!important}
+      html.dsh-lane-active [class*="searchSlotExpanded"] > [class*="search"]::before{content:"";position:absolute;left:0;top:0;bottom:0;right:46px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);pointer-events:none;box-sizing:border-box}
+      .ss-search-btn{position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:2;height:24px;margin:0;padding:0 4px;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-state-business-primary,#4f8cff);font:inherit;font-size:12px;font-weight:600;line-height:24px;cursor:pointer;white-space:nowrap}
+      .ss-search-btn:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4f8cff) 12%,transparent)}
+      .ss-search-btn:active{opacity:.75}
+      .ss-search-btn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-alias-border-l3)}
+      [class*="searchSlot"]:not([class*="searchSlotExpanded"]) .ss-search-btn{display:none}
+      /* 0.2.7：加载进度条统一——搜索中 / 翻页加载 / 跳转定位共用同一条，固定贴在面板最上沿
+         （搜索栏与面板之间那道缝的下缘，仿浏览器地址栏下的进度条），绝对定位不占布局。 */
+      .ss-root.is-lane > .ss-lane-progress{position:absolute;left:0;right:0;top:0;z-index:6;height:2px;margin:0;padding:0;border-radius:0;pointer-events:none}
       .ss-official-warn{flex:none;margin:6px 10px 0;padding:7px 9px;border-radius:8px;
         background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.5);
         color:var(--dsw-alias-label-primary);font:var(--ss-f-xxs);line-height:1.45}
@@ -836,7 +858,10 @@ var PAGE_SIZE = 10
       truncated: false,
       tookMs: 0,
       activeIndex: -1,
+      // 0.2.7：跳转过的结果行（rowKey）保持选中样式，直到重新搜索/清空。
+      selectedRowKey: null,
       open: false,
+      jumping: false,
       // 运行时保护：检测到官方会话全文搜索结果树（说明内置 session-search-sqlite 仍启用）。
       officialSearchActive: false,
       expanded: EMPTY_MAP,
@@ -844,7 +869,9 @@ var PAGE_SIZE = 10
       cachedHits: EMPTY_MAP,
       page: 1,
       hitsLimit: 20,
-      history: loadHistory('session'),
+      // 0.2.7：历史词与默认档位对齐——默认档是「聊天记录」，首屏历史就必须取 message 的，
+      // 否则重启后页签显示「聊天记录」、下面列出的却是会话搜索的历史词（切一次页签才被纠正）。
+      history: loadHistory('message'),
       // ── 空态（刚点开、还没搜）的两个开关，只影响空态渲染，关闭浮层时重置 ──
       // 删除模式：每个历史词右侧冒出一个 ×，点它删单个；再点垃圾桶退出。
       historyDeleting: false,
@@ -872,7 +899,8 @@ var PAGE_SIZE = 10
       since: null,
       until: null,
       // 搜索维度：'session' 只搜会话标题，'message' 搜消息正文。
-      mode: 'session',
+      // 0.2.7：默认改为「聊天记录」——主要使用场景是搜正文，重启/首次打开都直接落在这里。
+      mode: 'message',
       // 每次唤起自增，用来强制重算面板位置（切换会话后左栏会重排）。
       positionTick: 0,
     }
@@ -1045,6 +1073,7 @@ var PAGE_SIZE = 10
           truncated: false,
           tookMs: 0,
           activeIndex: -1,
+          selectedRowKey: null,
           expanded: EMPTY_MAP,
           expanding: EMPTY_MAP,
           cachedHits: EMPTY_MAP,
@@ -1068,6 +1097,7 @@ var PAGE_SIZE = 10
         error: null,
         committedQuery: query,
         activeIndex: -1,
+        selectedRowKey: null,
         expanded: EMPTY_MAP,
         expanding: EMPTY_MAP,
         cachedHits: EMPTY_MAP,
@@ -1134,6 +1164,7 @@ var PAGE_SIZE = 10
         truncated: false,
         tookMs: 0,
         activeIndex: -1,
+        selectedRowKey: null,
         expanded: EMPTY_MAP,
         expanding: EMPTY_MAP,
         cachedHits: EMPTY_MAP,
@@ -1408,14 +1439,6 @@ var PAGE_SIZE = 10
       setState({ expanded: next })
     }
 
-    function moveActive(delta, length) {
-      if (!length) return
-      var next = state.activeIndex
-      if (next < 0) next = delta > 0 ? 0 : length - 1
-      else next = Math.max(0, Math.min(length - 1, next + delta))
-      setState({ activeIndex: next })
-    }
-
     function searchFromHistory(query) {
       var value = String(query === undefined || query === null ? '' : query)
       if (!value.trim()) return
@@ -1578,6 +1601,8 @@ var PAGE_SIZE = 10
      */
     function openHit(item, hit) {
       if (!item || !item.sessionId) return
+      // 0.2.7：点中的那条结果保持「被选中」样式（写在 laneJumpRestore 快照之前，快照会带上它）。
+      setState({ selectedRowKey: item.rowKey || item.sessionId })
       var uiWorkspace = appCtx && typeof appCtx.get === 'function' ? appCtx.get('uiWorkspace') : undefined
       // 左栏模式下面板就是左栏的一部分，跳转后继续留着，只用 × 关闭。
       if (!LANE_MODE) closeDropdown()
@@ -1610,13 +1635,19 @@ var PAGE_SIZE = 10
         scheduleLaneRebind()
       }
       if (seq === null || seq === undefined) return // 标题匹配：只打开
+      // 0.2.7：跳转等待提示——openSession + resolveTurn + locate 轮询期间（最多约 9s）界面
+      // 没有任何反馈，用户分不清「正在跳」还是「跳不动」。期间在面板顶部显示「正在跳转…」，
+      // 等 locate 结束（定位成功 / 超时 / 被新的跳转取代）后清掉。
+      setState({ jumping: true })
       // 统一走一次 locate：不只用它拿 turn，也拿 peerIndex（该轮里第几条消息）。
       // DOM 只有 data-chat-turn，没有消息级锚点，靠这个序号才能在轮内区分。
       resolveTurn(sessionId, seq).then(function (resolved) {
         if (token !== jumpToken) return
         if (resolved === null || resolved === undefined) return // 超时/失败：只打开
         return locate(sessionId, seq, resolved.turn, token, hint, query, resolved.peerIndex, resolved.msgKind, resolved.msgStep)
-      }).catch(function () { /* 只打开 */ })
+      }).catch(function () { /* 只打开 */ }).then(function () {
+        if (token === jumpToken) setState({ jumping: false })
+      })
     }
 
     /** `action:'locate'`：把命中 seq 解析成 turn；失败或超时返回 null。 */
@@ -1654,6 +1685,8 @@ var PAGE_SIZE = 10
       var attempts = 0
       var kicked = false
       var expandTried = false
+      var expandAt = 0
+      var scrollRetries = 0
       // 先主动把宿主加载到 seq 所在页，再开始轮询。
       // 之前要等到第 4 次轮询（约 1 秒后）才 kick，如果目标消息不在首屏，
       // 前面的轮询都在同一个「没加载」的 DOM 上跑，行集合一直是同一批，
@@ -1682,82 +1715,62 @@ var PAGE_SIZE = 10
             continue
           }
           var revealed = revealInFlow(exactRow, hint, query)
-          if (!revealed) revealRow(exactRow)
-          // 临时诊断：看命中的是哪个 key、节点是否有实际尺寸、文字命中与否。
-          // 「匹配到但跳不动」通常是节点高度为 0（未展开）或被锚定滚动拉回。
-          try {
-            var hitRect = exactRow.getBoundingClientRect()
-            callApi({
-              action: 'debug',
-              kind: 'exact-hit',
-              turn: turn,
-              seq: seq,
-              msgStep: msgStep,
-              key: String(exactRow.getAttribute('data-chat-node-key')),
-              inFlow: revealed,
-              rectTop: Math.round(hitRect.top),
-              rectHeight: Math.round(hitRect.height),
-              visible: hitRect.height > 0 && hitRect.width > 0,
-              scrollTopAfter: (function () {
-                try {
-                  var sc = findSessionScope(sessionId)?.closest('[data-conversation-scroll]') ||
-                    document.querySelector('[data-conversation-scroll]')
-                  return sc ? Math.round(sc.scrollTop) : null
-                } catch (e) { return null }
-              })(),
-            }).catch(function () { /* 忽略 */ })
-          } catch (hitError) {
-            /* 忽略 */
-          }
-          return
-        }
-        // 诊断：只在第一次轮询时上报一次，避免刷爆日志。
-        // 窗口标题会被 DSH 接管改写，所以落盘到 ~/.dsh/ss-debug.log。
-        // 定位修好后这段应删除。
-        if (attempts === 0) {
-        try {
-          var scopeForProbe = findSessionScope(sessionId)
-          var allProbes = scopeForProbe ? scopeForProbe.querySelectorAll('[data-chat-node-key]') : []
-          var probeKeys = []
-          for (var pk = 0; pk < allProbes.length && pk < 8; pk += 1) {
-            probeKeys.push(String(allProbes[pk].getAttribute('data-chat-node-key')))
-          }
-          var triedKeys = []
-          if (msgKind === 'assistant' && typeof msgStep === 'number' && msgStep >= 0) {
-            triedKeys.push('14:assistant-step' + turn + ':' + msgStep)
-            triedKeys.push('14:assistant-step' + turn + ':' + (msgStep + 1))
-          }
-          var turnNodes = scopeForProbe ? scopeForProbe.querySelectorAll('[data-chat-turn="' + turn + '"]').length : -1
-          var stepKeys = []
-          if (scopeForProbe) {
-            var stepNodes = scopeForProbe.querySelectorAll('[data-chat-node-key*="assistant-step' + turn + ':"]')
-            for (var sk = 0; sk < stepNodes.length && sk < 6; sk += 1) {
-              stepKeys.push(String(stepNodes[sk].getAttribute('data-chat-node-key')))
+          var targetNode = exactRow
+          // 折叠的步骤节点（非最后一步）高度不是 0，而是折叠条自身的高度（实测 27px）：
+          // 里面只有折叠头、没有正文，revealInFlow 找不到查询词 → 之前直接 revealRow 就返回，
+          // 用户看到的是一条 27px 的折叠条（插话/多步轮次即触发，例如第 150 轮）。
+          // 找不到词且尚未展开过 → 点开折叠头，等一帧重新轮询，展开后再按词定位。
+          if (!revealed) {
+            if (!expandTried) {
+              expandTried = true
+              expandAt = Date.now()
+              // 先把节点滚进视口——真实用户也是看到折叠条才点它；屏外坐标派发的事件可能不被组件接受。
+              scrollNodeToView(exactRow, sessionId)
+              await sleep(160)
+              expandCollapsedStep(exactRow)
+              attempts += 1
+              await sleep(LOCATE_POLL_MS)
+              continue
+            }
+            // 展开是异步的（React 重渲染 + 折叠高度动画）：给它最多 2s 的宽限期，期间继续轮询，
+            // 直到高度变大/找到词；超时仍不行才退回 revealRow。
+            if (Date.now() - expandAt < 2000) {
+              attempts += 1
+              await sleep(LOCATE_POLL_MS)
+              continue
             }
           }
-          callApi({
-            action: 'debug',
-            kind: 'no-seq-match',
-            turn: turn,
-            seq: seq,
-            peerIndex: peerIndex,
-            msgKind: msgKind,
-            msgStep: msgStep,
-            triedKeys: triedKeys,
-            matchedStepKeys: stepKeys,
-            turnNodeCount: turnNodes,
-            nodeCount: allProbes.length,
-            keys: probeKeys,
-          }).catch(function () { /* 诊断失败忽略 */ })
-        } catch (probeError) {
-          /* 忽略 */
-        }
+          // 0.2.7：命中的步骤是折叠的思考步骤时，展开后它自己仍不含命中词——词在**同轮其它
+          // 步骤/最终回答**里（第 150 轮就是这种）。在本轮可见节点里找含词的位置，滚到那里并高亮。
+          if (!revealed) {
+            var turnHit = findTurnTextRange(sessionId, turn, hint, query)
+            if (turnHit) {
+              revealTextRange(turnHit.range, turnHit.node)
+              revealed = true
+              targetNode = turnHit.node
+            }
+          }
+          // 0.2.7：禁用会被宿主拉回的 scrollIntoView 作为主路径，改用受控滚动：
+          // 先派发 wheel 意图让宿主退出「跟尾」，再直接设 chat 滚动容器的 scrollTop。
+          if (!inViewport(targetNode)) scrollNodeToView(targetNode, sessionId)
+          // 滚动后检查是否真进了视口——没进就等一帧重新取节点（flowRowBySeq）再滚一次，最多 40 次。
+          if (!inViewport(targetNode)) {
+            if (scrollRetries < 40) {
+              scrollRetries += 1
+              attempts += 1
+              await sleep(180)
+              continue
+            }
+          } else if (!revealed) {
+            flashElement(exactRow)
+          }
+          return
         }
         var rows = turnRows(sessionId, turn)
         if (rows.length > 0) {
           // 先尝试滚到「真正包含命中文字」的文本节点并选中它；
           // 找不到再退回最小的匹配行 / 轮次容器。
-          if (!revealMatch(rows, hint, query, peerIndex)) revealRow(rows[0])
+          if (!revealMatch(rows, hint, query, peerIndex, sessionId)) scrollNodeToView(rows[0], sessionId)
           return
         }
         attempts += 1
@@ -2018,6 +2031,61 @@ var PAGE_SIZE = 10
         if (typeof node.scrollIntoView === 'function') node.scrollIntoView()
       }
       flashElement(node)
+    }
+
+    /** 0.2.7：当前会话聊天区的滚动容器（[data-conversation-scroll]）。 */
+    function chatScroller(sessionId) {
+      try {
+        var scope = findSessionScope(sessionId)
+        var sc = scope && typeof scope.closest === 'function' ? scope.closest('[data-conversation-scroll]') : null
+        if (!sc && typeof document !== 'undefined') sc = document.querySelector('[data-conversation-scroll]')
+        return sc || null
+      } catch (e) {
+        return null
+      }
+    }
+
+    /** 节点当前是否在视口内（上下各留 40px 余量）。 */
+    function inViewport(node) {
+      try {
+        if (!node || typeof node.getBoundingClientRect !== 'function') return false
+        var vh = window.innerHeight || 0
+        var rect = node.getBoundingClientRect()
+        return rect.height > 0 && rect.top < vh - 40 && rect.bottom > 40
+      } catch (e) {
+        return false
+      }
+    }
+
+    /**
+     * 0.2.7：把聊天区受控滚到目标节点。
+     * 宿主的聊天区（ChatViewport / ScrollFollow）对「非读者发起」的滚动有跟尾拉回：
+     * 只要 followingTail 为真，scroll 回调里非 movedByReader 的滚动会立刻 followTail() 回到底部，
+     * 所以之前 scrollIntoView 滚下去又被拉回（rectTop 始终约 -16000、scrollTop 停在最大处）。
+     * 这里：①先向滚动容器派发 wheel 意图事件，让宿主走 onIntent → interruptFollow / readerInteracted；
+     * ②再直接设 scrollTop，把目标节点放到视口上部约 1/3 处；
+     * 是否到位由调用方轮询 inViewport 确认，不到位会带着新一轮节点重试。
+     */
+    function scrollNodeToView(node, sessionId) {
+      try {
+        if (!node || typeof node.getBoundingClientRect !== 'function') return false
+        var sc = chatScroller(sessionId)
+        if (!sc) { revealRow(node); return false }
+        try {
+          sc.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -1, deltaMode: 0 }))
+        } catch (e1) { /* 无 WheelEvent：忽略 */ }
+        var vh = window.innerHeight || 0
+        var rect = node.getBoundingClientRect()
+        var targetTop = Math.max(24, Math.min(vh * 0.3, vh - rect.height - 48))
+        var delta = rect.top - targetTop
+        if (isFinite(delta) && Math.abs(delta) > 1) {
+          var next = Math.round(sc.scrollTop + delta)
+          sc.scrollTop = Math.max(0, Math.min(next, sc.scrollHeight - sc.clientHeight))
+        }
+        return true
+      } catch (e) {
+        return false
+      }
     }
 
     /**
@@ -2281,11 +2349,28 @@ var PAGE_SIZE = 10
      */
     function expandCollapsedStep(node) {
       try {
-        var scope = node.closest('[data-chat-group-key]') || node.parentElement
-        var toggle = null
-        if (scope !== null) toggle = scope.querySelector('[data-disclosure-header]')
-        if (toggle === null) toggle = node.querySelector('[data-disclosure-header]')
-        if (toggle !== null && typeof toggle.click === 'function') toggle.click()
+        // 优先找 exactRow 自己的折叠头（scope 里可能有多个 header，取第一个会点错）。
+        var header = node.querySelector('[data-disclosure-header]') || (node.closest ? node.closest('[data-disclosure-header]') : null)
+        if (header === null) {
+          var scope = node.closest('[data-chat-group-key]') || node.parentElement
+          if (scope !== null) header = scope.querySelector('[data-disclosure-header]')
+        }
+        if (header === null) return
+        // 0.2.7：可点击的是 header 内带 role=button 的 [data-disclosure-row]（aria-expanded=false）。
+        // 实测 .click() 也不生效，说明展开挂在 pointer/mouse 按下事件上——按真实点击序列派发。
+        var row = header.querySelector('[data-disclosure-row], [data-expandable], [role="button"], button')
+        if (row === null) row = header
+        if (row.getAttribute && row.getAttribute('aria-expanded') === 'true') return
+        var rect = row.getBoundingClientRect()
+        var cx = rect.left + rect.width / 2
+        var cy = rect.top + rect.height / 2
+        var opts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true }
+        var optsUp = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }
+        try { row.dispatchEvent(new PointerEvent('pointerdown', opts)) } catch (e2) { /* ignore */ }
+        try { row.dispatchEvent(new MouseEvent('mousedown', opts)) } catch (e3) { /* ignore */ }
+        try { row.dispatchEvent(new PointerEvent('pointerup', optsUp)) } catch (e4) { /* ignore */ }
+        try { row.dispatchEvent(new MouseEvent('mouseup', optsUp)) } catch (e5) { /* ignore */ }
+        try { row.click() } catch (e6) { /* ignore */ }
       } catch (e) {
         /* 展开失败：继续轮询，交给兜底 */
       }
@@ -2304,7 +2389,7 @@ var PAGE_SIZE = 10
       return true
     }
 
-    function revealMatch(rows, hint, query, peerIndex) {
+    function revealMatch(rows, hint, query, peerIndex, sessionId) {
       var needle = String(query === undefined || query === null ? '' : query).trim()
       // peerIndex 方案已停用：它假设「查询词在该轮的出现次数 ≈ 消息条数」，
       // 但实际常有「该轮 3 条消息只有 2 条含查询词」，序号直接错位，
@@ -2331,10 +2416,46 @@ var PAGE_SIZE = 10
       }
       var row = matchRowByHint(rows, hint, query)
       if (row) {
-        revealRow(row)
+        scrollNodeToView(row, sessionId)
         return true
       }
       return false
+    }
+
+    /**
+     * 0.2.7：在本轮所有可见节点里找「真正包含命中文字」的文本范围。
+     * 用在命中的步骤（折叠的思考块）展开后仍不含查询词的情况下——词在同轮其它步骤或最终回答里
+     * （第 150 轮：命中节点 14:assistant-step150:39 展开 171px 也没有「三条需求」）。
+     * 返回 { range, node } 或 null。
+     */
+    function findTurnTextRange(sessionId, turn, hint, query) {
+      var needle = String(query === undefined || query === null ? '' : query).trim()
+      var fragments = hintFragments(hint, query)
+      var search = fragments.slice()
+      if (needle.length >= 2) search.push(needle)
+      if (!search.length) return null
+      var scope = findSessionScope(sessionId)
+      if (!scope) return null
+      var rows = turnRows(sessionId, turn).slice()
+      var extra = []
+      try {
+        extra = scope.querySelectorAll('[data-chat-node-key*="step' + turn + ':"]')
+      } catch (e) { extra = [] }
+      for (var i = 0; i < extra.length; i += 1) {
+        var node = extra[i]
+        if (node.getClientRects().length === 0) continue
+        if (rows.indexOf(node) < 0) rows.push(node)
+      }
+      // 长行优先：容器行短且位置固定，先命中它们会停在同一处；消息行文本长、更具体。
+      rows.sort(function (left, right) {
+        return (right.textContent || '').length - (left.textContent || '').length
+      })
+      for (var j = 0; j < rows.length; j += 1) {
+        if (rows[j].getClientRects().length === 0) continue
+        var range = findTextRange(rows[j], search, needle)
+        if (range) return { range: range, node: rows[j] }
+      }
+      return null
     }
 
     /** 来源徽标：工具事件 / 标题匹配 / 正文。 */
@@ -2571,20 +2692,13 @@ var PAGE_SIZE = 10
         className: 'ss-result',
       },
         h('div', {
-          className: 'ss-row',
+          className: 'ss-row' + (props.selected ? ' is-selected' : ''),
           role: 'option',
-          'aria-selected': props.active ? 'true' : 'false',
+          'aria-selected': (props.selected || props.active) ? 'true' : 'false',
           'data-active': props.active ? 'true' : 'false',
+          'data-selected': props.selected ? 'true' : 'false',
           'data-ss-index': props.index,
           onClick: function () { props.onOpen(item) },
-          onKeyDown: function (event) {
-            if (event.target !== event.currentTarget) return
-            var key = event.key
-            if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
-              event.preventDefault()
-              props.onOpen(item)
-            }
-          },
         },
           h('div', { key: 'main', className: 'ss-row-main' },
             h('div', { key: 'head', className: 'ss-row-head' },
@@ -3032,15 +3146,6 @@ var PAGE_SIZE = 10
         return function () { document.removeEventListener('pointerdown', onPointerDown, true) }
       }, [st.open])
 
-      // 键盘选中项滚动到可视区。
-      React.useEffect(function () {
-        if (!st.open || st.activeIndex < 0 || typeof document === 'undefined') return
-        var node = document.querySelector('[data-ss-index="' + st.activeIndex + '"]')
-        if (node && typeof node.scrollIntoView === 'function') {
-          node.scrollIntoView({ block: 'nearest' })
-        }
-      }, [st.activeIndex, st.open])
-
       function workspaceLabel(cwd) {
         if (!cwd) return t('row.unknownWorkspace')
         var known = workspaceIndex.byPath[cwd]
@@ -3057,31 +3162,15 @@ var PAGE_SIZE = 10
         // 中文输入法选词的 Enter 不应触发跳转。
         if (event.isComposing || event.keyCode === 229) return
         var key = event.key
-        if (key === 'ArrowDown') {
-          event.preventDefault()
-          if (!state.open) { openDropdown(); return }
-          moveActive(1, displayed.length)
-          return
-        }
-        if (key === 'ArrowUp') {
-          event.preventDefault()
-          moveActive(-1, displayed.length)
-          return
-        }
         if (key === 'Enter') {
+          // 0.2.7：Enter 只保留「提交搜索」；↑/↓ 选择与 Enter 打开高亮结果已移除（结果改用鼠标点击）。
           event.preventDefault()
           var typed = state.query.trim()
           var committed = (state.committedQuery || '').trim()
           if (typed && (typed !== committed || state.status === 'idle' || state.status === 'error')) {
-            // 0.2.6（方案 C）：Enter 先提交搜索——重置到第 1 页，再搜当前词。
-            setState({ page: 1, hitsLimit: 20, activeIndex: -1 })
+            setState({ page: 1, hitsLimit: 20, activeIndex: -1, selectedRowKey: null })
             scheduleSearch(0)
-            return
           }
-          // 已经按这个词搜过（或结果还在加载）：Enter 打开当前高亮结果（↑↓ 选择，默认第 1 条）。
-          var index = state.activeIndex >= 0 ? state.activeIndex : 0
-          var target = displayed[index]
-          if (target) openHit(target, null)
           return
         }
         if (key === 'Escape') {
@@ -3098,10 +3187,12 @@ var PAGE_SIZE = 10
       }
 
       // 0.2.6 修复（lane 模式）：LANE_MODE 下 lane 自己的 .ss-field 输入框是隐藏的（display:none），
-      // 真正接收打字的是宿主原生搜索框（.searchSlot 内的 INPUT）——它不会触发 lane 的 React onKeyDown。
-      // 因此在 document capture 阶段接管原生输入框的 Enter / ↑ / ↓，复用 onInputKeyDown 的提交与选择逻辑；
-      // Esc 仍交给宿主原生逻辑（收起搜索框 → slotObserver 关闭面板）。
-      // 不写依赖数组：每次渲染都重新注册，确保闭包里的 displayed / state 是最新的。
+      // 真正接收打字的是宿主原生搜索框（.searchSlot 内的 INPUT）。在 document capture 阶段接管
+      // 原生输入框的 Enter（仅保留「提交搜索」语义；↑/↓ 选择与 Enter 打开结果在 0.2.7 已移除，
+      // 结果只用鼠标点击）；Esc 仍交给宿主原生逻辑（收起搜索框 → slotObserver 关闭面板）。
+      // 0.2.7：主流搜索栏布局——左侧放大镜回到宿主的装饰行为（不绑定任何自定义点击），
+      // 在搜索框右侧（input 之后、× 之前）注入一个文字「搜索」按钮，点击即提交当前查询。
+      // 不写依赖数组：每次渲染都重新注册，确保闭包里的 state 是最新的。
       React.useEffect(function () {
         if (!LANE_MODE || typeof document === 'undefined') return
         function onLaneNativeKeydown(event) {
@@ -3111,14 +3202,62 @@ var PAGE_SIZE = 10
           if (!target.closest('[class*="searchSlot"]')) return
           var tag = target.tagName
           if (tag !== 'INPUT' && tag !== 'TEXTAREA') return
-          var key = event.key
-          if (key !== 'Enter' && key !== 'ArrowUp' && key !== 'ArrowDown') return
+          if (event.key !== 'Enter') return
           event.preventDefault()
           event.stopPropagation()
           onInputKeyDown(event)
         }
+        // 点「搜索」按钮：提交当前查询（重置分页，清掉上次的选中行）并保持输入框焦点；空查询只聚焦。
+        function submitFromButton(button) {
+          var typed = state.query.trim()
+          if (typed) {
+            setState({ page: 1, hitsLimit: 20, activeIndex: -1, selectedRowKey: null })
+            scheduleSearch(0)
+          }
+          var slot = button.closest('[class*="searchSlot"]')
+          var input = slot ? slot.querySelector('input') : null
+          if (input && typeof input.focus === 'function') { try { input.focus() } catch (e) { /* ignore */ } }
+        }
+        function onLaneNativeClick(event) {
+          var target = event.target
+          if (!target || typeof target.closest !== 'function') return
+          var button = target.closest('.ss-search-btn')
+          if (!button) return
+          event.preventDefault()
+          event.stopPropagation()
+          submitFromButton(button)
+        }
+        // 在宿主搜索框内、input 之后（× 之前）插入「搜索」按钮；宿主重渲染可能移除它，每次渲染确保在。
+        try {
+          var slot = document.querySelector('[class*="searchSlot"]')
+          var searchBox = slot ? slot.querySelector('[class*="search"]') : null
+          if (searchBox) {
+            var searchBtn = slot.querySelector('.ss-search-btn')
+            if (!searchBtn) {
+              searchBtn = document.createElement('button')
+              searchBtn.type = 'button'
+              searchBtn.className = 'ss-search-btn'
+              // 按钮自身的 click 兜底：document capture 若没抓到，这里仍能提交（capture 会先 stopPropagation，不会重复）。
+              searchBtn.addEventListener('click', function (event) {
+                event.preventDefault()
+                event.stopPropagation()
+                submitFromButton(searchBtn)
+              })
+            }
+            // 0.2.7：按钮作为 .search 的最后一个子元素，靠 absolute 定位在圆角框外右侧（padding 区），
+            // 不参与 flex 布局（.search 的 width:100% 保持原样，.searchSlot 宽度由它撑开）。
+            if (searchBtn.parentNode !== searchBox) searchBox.appendChild(searchBtn)
+            var label = t('search.button')
+            if (searchBtn.textContent !== label) searchBtn.textContent = label
+            searchBtn.setAttribute('aria-label', label)
+          }
+        } catch (e) { /* 无搜索框时忽略 */ }
         document.addEventListener('keydown', onLaneNativeKeydown, true)
-        return function () { document.removeEventListener('keydown', onLaneNativeKeydown, true) }
+        document.addEventListener('click', onLaneNativeClick, true)
+        return function () {
+          document.removeEventListener('keydown', onLaneNativeKeydown, true)
+          document.removeEventListener('click', onLaneNativeClick, true)
+        }
       })
 
       /**
@@ -3150,9 +3289,10 @@ var PAGE_SIZE = 10
 
       var statusText = ''
       // 搜完不再显示「找到 N 个会话 · XXXX ms」——信息量低且占一行。
-      // 只有「搜索中」和「失败」需要提示。
-      if (st.status === 'loading') statusText = t('drop.searching')
-      else if (st.status === 'error') statusText = t('drop.error')
+      // 0.2.7：加载中只显示顶部进度条，不再有「搜索中…」文字行；这里只留失败的提示。
+      if (st.status === 'error') statusText = t('drop.error')
+      // 统一的加载态：搜索 / 翻页 / 跳转定位，任一进行中就亮起那条进度条。
+      var laneBusy = st.status === 'loading' || Boolean(st.jumping) || Boolean(st.pageLoading)
 
       // 工作区下拉：始终有「全部工作区」；当前 cwd 不在列表时补一个选项。
       var cwdKnown = false
@@ -3292,6 +3432,7 @@ var PAGE_SIZE = 10
             item: item,
             index: index,
             active: index === st.activeIndex,
+            selected: st.selectedRowKey === item.rowKey,
             busy: st.status === 'loading',
             cached: null,
             expanded: false,
@@ -3310,7 +3451,11 @@ var PAGE_SIZE = 10
 
       // 页签与筛选只属于「已经搜了」的状态。空态（刚点开搜索栏）不该出现——
       // 没有结果可筛的时候，一排页签只会让人以为已经搜过了。
-      var hasQuery = st.query.trim() !== ''
+      var typedQuery = st.query.trim()
+      var committedQuery = (st.committedQuery || '').trim()
+      // 0.2.7：只输入、还没提交（没点「搜索」/按 Enter）时仍显示空态（最近搜索），不出结果态面板；
+      // 提交后（loading / 已出结果 / 出错）才进入结果态。
+      var hasQuery = st.status === 'loading' || (typedQuery !== '' && typedQuery === committedQuery)
       var content
       if (!hasQuery) content = idleBlock
       else if (st.status === 'error') content = errorBlock
@@ -3333,9 +3478,10 @@ var PAGE_SIZE = 10
           },
           onMouseDown: onDropMouseDown,
         },
-          // 0.2.6（方案 C）：输入了但还没按 Enter 提交时，提示用户。
-          LANE_MODE && st.query.trim() !== '' && st.query.trim() !== (st.committedQuery || '').trim()
-            ? h('div', { key: 'pending-hint', className: 'ss-pending-hint', role: 'status' }, '按 Enter 搜索 · Press Enter to search')
+          // 0.2.7：搜索中 / 翻页加载 / 跳转定位统一只用顶部一条进度条（贴在搜索栏下方缝隙，
+          // 仿浏览器加载条）；不再显示「搜索中…」文字行或「正在跳转…」浮层。
+          LANE_MODE && laneBusy
+            ? h('div', { key: 'lane-progress', className: 'ss-progress ss-lane-progress', role: 'progressbar', 'aria-label': t('drop.searching') })
             : null,
           // 「会话 / 聊天记录」：常驻，空态也显示——它表达的是「这次搜什么」，
           // 而不是「结果的筛选项」，所以不能跟着 hasQuery 一起消失。
@@ -3419,7 +3565,7 @@ var PAGE_SIZE = 10
             ? h('div', { key: 'top', className: 'ss-drop-top' },
               h('span', { className: 'ss-drop-status', role: 'status', 'aria-live': 'polite' }, statusText))
             : null,
-          st.status === 'loading'
+          !LANE_MODE && st.status === 'loading'
             ? h('div', { key: 'progress', className: 'ss-progress', 'aria-hidden': 'true' })
             : null,
           h('div', {
@@ -3811,9 +3957,9 @@ var PAGE_SIZE = 10
           try { liveSession = readCurrentSessionId() } catch (e) { liveSession = null }
           // 如果宿主清空了查询/结果，用跳转前的快照恢复；否则只重新 open。
           if (!state.query && snap.query) {
-            setState(Object.assign({}, snap, { sessionScope: liveSession || state.sessionScope, open: true, positionTick: (state.positionTick || 0) + 1 }))
+            setState(Object.assign({}, snap, { sessionScope: liveSession || state.sessionScope, open: true, positionTick: (state.positionTick || 0) + 1, jumping: state.jumping }))
           } else {
-            setState({ sessionScope: liveSession || state.sessionScope, open: true, positionTick: (state.positionTick || 0) + 1 })
+            setState({ sessionScope: liveSession || state.sessionScope, open: true, positionTick: (state.positionTick || 0) + 1, jumping: state.jumping })
           }
           try { syncNativePlaceholder() } catch (e) { /* ignore */ }
           laneJumpGuardUntil = 0
